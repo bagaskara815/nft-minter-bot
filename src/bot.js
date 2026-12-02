@@ -26,6 +26,7 @@ import { getProvider, CHAIN_IDS, explorerUrl } from './chains.js';
 import { mintAt, mintWhenOpen, parseWhen, resolveOpenTime } from './schedule.js';
 import { loadWallets, selectWallets, extractWalletSpec } from './wallets.js';
 import { fmtWIB, fmtDuration } from './time.js';
+import { escMd, escUrl, sendMd } from './format.js';
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!TOKEN) { console.error('[FAIL] TELEGRAM_BOT_TOKEN not set'); process.exit(1); }
@@ -144,7 +145,7 @@ bot.onText(/^\/wallet$/, guard(async (msg) => {
     lines.push(`*${i + 1}.*${label} \`${w.address}\``);
     lines.push(`     💰 ${nonzero.length ? nonzero.join('  ·  ') : '_saldo 0 di semua chain_'}`, '');
   }
-  await bot.sendMessage(msg.chat.id, lines.join('\n'), { parse_mode: 'Markdown' });
+  await sendMd(bot, msg.chat.id, lines.join('\n'));
 }));
 
 // Format token supply compactly (e.g. "10,000 (sold out)", "10,000 (3,500 minted)", "10,000").
@@ -190,24 +191,24 @@ async function runCheck(msg, rawInput) {
         tokenStatus(target.contract, provider).catch(() => null),
       ]);
       const title = meta?.name || target.slug;
-      lines.push(`⚙️  *OpenSea Drop* — ${title}${meta?.verified ? ' ✔️' : ''}`);
+      lines.push(`⚙️  *OpenSea Drop* — ${escMd(title)}${meta?.verified ? ' ✔️' : ''}`);
       const links = [];
-      if (meta?.website) links.push(`[Website](${meta.website})`);
-      if (meta?.twitter) links.push(`[Twitter](${meta.twitter})`);
-      if (meta?.discord) links.push(`[Discord](${meta.discord})`);
-      if (meta?.telegram) links.push(`[Telegram](${meta.telegram})`);
-      links.push(`[explorer](${explorerUrl(target.chain, '').replace(/\/tx\/$/, '/address/') + target.contract})`);
+      if (meta?.website) links.push(`[Website](${escUrl(meta.website)})`);
+      if (meta?.twitter) links.push(`[Twitter](${escUrl(meta.twitter)})`);
+      if (meta?.discord) links.push(`[Discord](${escUrl(meta.discord)})`);
+      if (meta?.telegram) links.push(`[Telegram](${escUrl(meta.telegram)})`);
+      links.push(`[explorer](${escUrl(explorerUrl(target.chain, '').replace(/\/tx\/$/, '/address/') + target.contract)})`);
       lines.push(`🔗 ${links.join('  ·  ')}`);
       if (meta?.owner) {
         const oUrl = explorerUrl(target.chain, '').replace(/\/tx\/$/, '/address/') + meta.owner;
-        lines.push(`👤 deployer: [${meta.owner.slice(0, 10)}…${meta.owner.slice(-4)}](${oUrl})`);
+        lines.push(`👤 deployer: [${meta.owner.slice(0, 10)}…${meta.owner.slice(-4)}](${escUrl(oUrl)})`);
       }
       const maxSup = st?.maxSupply ?? meta?.totalSupply ?? null;
       const supText = fmtSupply(maxSup, st?.totalSupply);
       if (supText) lines.push(`📦 supply: ${supText}`);
       lines.push('', '🎬 *Stages (WIB)*');
       for (const s of drop.stages) {
-        const price = s.priceUnit ? `${s.priceUnit} ${s.symbol}` : 'FREE';
+        const price = s.priceUnit ? `${s.priceUnit} ${escMd(s.symbol)}` : 'FREE';
         const when = s.startTime ? (s.startTime > now ? fmtWIB(s.startTime) : '*🟢 BUKA*') : '—';
         // MintModuleQuery does not return stageType (that's auth-gated in
         // DropEligibilityQuery), so infer the icon from stageType when present,
@@ -224,7 +225,7 @@ async function runCheck(msg, rawInput) {
         if (s.maxPerWallet != null) access.push(`max ${s.maxPerWallet}/wallet`);
         if (s.allowlistMemberCount != null) access.push(`👥 ${s.allowlistMemberCount}`);
         lines.push(
-          `${tag} *${s.label || `stage ${s.stageIndex}`}*`,
+          `${tag} *${escMd(s.label || `stage ${s.stageIndex}`)}*`,
           `   ${price}  ·  ${access.join('  ·  ') || 'tanpa batas'}  ·  ${when}`,
         );
       }
@@ -255,23 +256,23 @@ async function runCheck(msg, rawInput) {
               // Prefer the drop's own stage name; fall back to the type bucket.
               const label = stageLabels.get(String(s.stageIndex))
                 || (s.stageType === 'PUBLIC_SALE' ? 'public' : s.stageType === 'SIGNED_PRESALE' ? 'presale/GTD' : `stage ${s.stageIndex}`);
-              const price = s.priceUnit != null ? (s.priceUnit ? `${s.priceUnit} ${s.symbol}` : 'FREE') : '';
+              const price = s.priceUnit != null ? (s.priceUnit ? `${s.priceUnit} ${escMd(s.symbol)}` : 'FREE') : '';
               // Per-stage competition: allowlist members vs other tracked wallets.
               const bits = [];
               if (s.allowlistMemberCount != null) bits.push(`allowlist ${s.allowlistMemberCount}`);
               const others = elig.otherEligibleByStage?.[s.stageIndex];
               if (others != null) bits.push(`+${others} wallet lain eligible`);
-              return `${label}${price ? ` (${price})` : ''}${bits.length ? ` — ${bits.join(', ')}` : ''}`;
+              return `${escMd(label)}${price ? ` (${price})` : ''}${bits.length ? ` — ${bits.join(', ')}` : ''}`;
             });
             lines.push(`✅ \`${w.address.slice(0, 10)}…\`  eligible:`, ...parts.map((p) => `  - ${p}`));
           } else {
             lines.push(`⚪ \`${w.address.slice(0, 10)}…\`  tidak eligible stage apa pun`);
           }
         } catch (e) {
-          lines.push(`❌ \`${w.address.slice(0, 10)}…\`  gagal cek: ${e.message}`);
+          lines.push(`❌ \`${w.address.slice(0, 10)}…\`  gagal cek: ${escMd(e.message)}`);
         }
       }
-      await bot.sendMessage(msg.chat.id, lines.join('\n'), { parse_mode: 'Markdown', disable_web_page_preview: true });
+      await sendMd(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
       return;
     }
     // Not an OS2 drop (older Seadrop-direct) → fall through to Seadrop checks.
@@ -281,15 +282,15 @@ async function runCheck(msg, rawInput) {
   if (target.source === 'scatter') {
     const col = target.scatter;
     const scLinks = [];
-    if (col?.website) scLinks.push(`[Website](${col.website})`);
-    if (col?.twitter) scLinks.push(`[Twitter](${col.twitter})`);
-    if (col?.discord) scLinks.push(`[Discord](${col.discord})`);
-    if (col?.opensea) scLinks.push(`[OpenSea](${col.opensea})`);
-    lines.push(`⚙️  *Scatter* — ${col?.name || target.slug}`);
+    if (col?.website) scLinks.push(`[Website](${escUrl(col.website)})`);
+    if (col?.twitter) scLinks.push(`[Twitter](${escUrl(col.twitter)})`);
+    if (col?.discord) scLinks.push(`[Discord](${escUrl(col.discord)})`);
+    if (col?.opensea) scLinks.push(`[OpenSea](${escUrl(col.opensea)})`);
+    lines.push(`⚙️  *Scatter* — ${escMd(col?.name || target.slug)}`);
     if (scLinks.length) lines.push(`🔗 ${scLinks.join('  ·  ')}`);
     if (col?.creator) {
       const cUrl = explorerUrl(target.chain, '').replace(/\/tx\/$/, '/address/') + col.creator;
-      lines.push(`👤 deployer: [${col.creator.slice(0, 10)}…${col.creator.slice(-4)}](${cUrl})`);
+      lines.push(`👤 deployer: [${col.creator.slice(0, 10)}…${col.creator.slice(-4)}](${escUrl(cUrl)})`);
     }
     const supText = fmtSupply(col?.maxItems, col?.numItems);
     if (supText) lines.push(`📦 supply: ${supText}`);
@@ -305,11 +306,11 @@ async function runCheck(msg, rawInput) {
         lines.push(`⚪ \`${w.address.slice(0, 10)}…\`  →  _tidak eligible list apa pun_`);
         continue;
       }
-      const priceLabel = best.token_price === '0' ? 'FREE' : `${best.token_price} ${best.currency_symbol || ''}`.trim();
+      const priceLabel = best.token_price === '0' ? 'FREE' : `${best.token_price} ${escMd(best.currency_symbol || '')}`.trim();
       const others = lists.length > 1 ? ` (+${lists.length - 1} list lain)` : '';
-      lines.push(`✅ \`${w.address.slice(0, 10)}…\`  →  *${best.name}*  ·  ${priceLabel}${others}`);
+      lines.push(`✅ \`${w.address.slice(0, 10)}…\`  →  *${escMd(best.name)}*  ·  ${priceLabel}${others}`);
     }
-    await bot.sendMessage(msg.chat.id, lines.join('\n'), { parse_mode: 'Markdown', disable_web_page_preview: true });
+    await sendMd(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
     return;
   }
 
@@ -381,7 +382,7 @@ async function runCheck(msg, rawInput) {
           const alPrice = ethers.formatEther(al.mintParams[0]);
           lines.push(`✅ \`${w.address.slice(0, 10)}…\`  →  allowlist  ·  ${alPrice} ETH  ·  max ${al.mintParams[1]}`);
         } else {
-          lines.push(`⚪ \`${w.address.slice(0, 10)}…\`  →  ${al.reason || 'tidak di merkle allowlist'}`);
+          lines.push(`⚪ \`${w.address.slice(0, 10)}…\`  →  ${escMd(al.reason || 'tidak di merkle allowlist')}`);
         }
       }
     } else if (hasSigned || hasGated) {
@@ -401,12 +402,12 @@ async function runCheck(msg, rawInput) {
         `    price  ${price != null ? `${ethers.formatEther(price)} ETH` : '_tidak terdeteksi_'}`,
       );
     } catch (e) {
-      lines.push(`⚠️  mint fn tak dikenali: _${e.message}_`);
+      lines.push(`⚠️  mint fn tak dikenali: _${escMd(e.message)}_`);
     }
     const supText = fmtSupply(st.maxSupply, st.totalSupply);
     if (supText) lines.push('', `📦 supply: ${supText}`);
   }
-  await bot.sendMessage(msg.chat.id, lines.join('\n'), { parse_mode: 'Markdown', disable_web_page_preview: true });
+  await sendMd(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
 }
 
 bot.onText(/^\/(?:check|c)\s+(.+)/s, guard(async (msg, match) => {
@@ -426,11 +427,17 @@ bot.onText(BARE_TARGET_RE, guard(async (msg) => {
 // Shared streaming-mint runner: streams progress into one editable message,
 // then posts a final receipt. `runner(onEvent)` performs the actual mint.
 async function streamMint(chatId, target, runner, walletCount = 1) {
-  const status = await bot.sendMessage(chatId, `⏳ \`${target.contract}\` on ${target.chain}${walletCount > 1 ? ` — ${walletCount} wallet` : ''}…`, { parse_mode: 'Markdown' });
+  const status = await sendMd(
+    bot,
+    chatId,
+    `⏳ \`${target.contract}\` on ${escMd(target.chain)}${walletCount > 1 ? ` — ${walletCount} wallet` : ''}…`,
+  ).catch(() => null);
   const log = [];
   const push = async (line) => {
+    if (log[log.length - 1] === line) return;
     log.push(line);
     if (log.length > 14) log.shift();
+    if (!status) return;
     await bot.editMessageText(log.join('\n'), {
       chat_id: chatId, message_id: status.message_id, parse_mode: 'Markdown',
     }).catch(() => {});
@@ -442,14 +449,14 @@ async function streamMint(chatId, target, runner, walletCount = 1) {
       case 'scheduled': await push(`🕒 dijadwalkan ${ev.wib} — mulai ${fmtDuration(ev.waitMs / 1000)} lagi`); break;
       case 'waiting_open': await push(`⏱ nunggu buka on-chain: ${ev.wib}`); break;
       case 'polling': await push(`🔁 polling tiap ${ev.pollMs}ms sampai buka…`); break;
-      case 'still_closed': await push(`🔒 percobaan #${ev.attempts} — ${ev.lastErr}`); break;
+      case 'still_closed': await push(`🔒 percobaan #${ev.attempts} — ${escMd(ev.lastErr)}`); break;
       case 'target': await push(`🎯${tag(ev)} target \`${ev.contract}\` × ${ev.amount}`); break;
-      case 'allowlist': await push(ev.eligible ? `🔐${tag(ev)} allowlist — eligible ✅` : `🌐${tag(ev)} public — _${ev.reason || 'tak di allowlist'}_`); break;
+      case 'allowlist': await push(ev.eligible ? `🔐${tag(ev)} allowlist — eligible ✅` : `🌐${tag(ev)} public — _${escMd(ev.reason || 'tak di allowlist')}_`); break;
       case 'price_protect': await push(`🛡 proteksi harga: max ${ev.maxPriceEth} ETH${ev.auto ? ' (auto-lock)' : ''}`); break;
-      case 'detected': await push(`🧩${tag(ev)} ${ev.fn} — 💰 ${ev.price} ETH`); break;
+      case 'detected': await push(`🧩${tag(ev)} ${escMd(ev.fn)} — 💰 ${ev.price} ETH`); break;
       case 'gas': await push(`⛽${tag(ev)} gas limit ${ev.gasLimit}`); break;
       case 'sent': await push(`📤${tag(ev)} terkirim \`${ev.hash.slice(0, 14)}…\``); break;
-      case 'wallet_error': await push(`❌ \`${ev.wallet.slice(0, 8)}\` ${ev.error}`); break;
+      case 'wallet_error': await push(`❌ \`${ev.wallet.slice(0, 8)}\` ${escMd(ev.error)}`); break;
     }
   };
 
@@ -461,14 +468,14 @@ async function streamMint(chatId, target, runner, walletCount = 1) {
   const header = multi
     ? (ok === arr.length ? `🎉 *${ok}/${arr.length} MINTED*` : ok ? `📊 *${ok}/${arr.length} MINTED* (${arr.length - ok} gagal)` : `⚠️ *0/${arr.length} — SEMUA GAGAL*`)
     : (arr[0].status === 'success' ? '🎉 *MINTED!*' : arr[0].status === 'error' ? '❌ *GAGAL*' : '⚠️ *REVERTED*');
-  const lines = [header, '━━━━━━━━━━━━━━━━━━━━', `📄 \`${target.contract}\``, `🔗 ${target.chain}`, ''];
+  const lines = [header, '━━━━━━━━━━━━━━━━━━━━', `📄 \`${target.contract}\``, `🔗 ${escMd(target.chain)}`, ''];
   for (const r of arr) {
-    if (r.status === 'error') { lines.push(`❌ \`${r.wallet.slice(0, 10)}…\`  ${r.error}`); continue; }
+    if (r.status === 'error') { lines.push(`❌ \`${r.wallet.slice(0, 10)}…\`  ${escMd(r.error)}`); continue; }
     const mark = r.status === 'success' ? '✅' : '⚠️';
     const who = r.wallet ? `\`${r.wallet.slice(0, 8)}…\`  ` : '';
-    lines.push(`${mark} ${who}[${r.hash.slice(0, 12)}…](${r.explorer}) · blok ${r.block}`);
+    lines.push(`${mark} ${who}[${r.hash.slice(0, 12)}…](${escUrl(r.explorer)}) · blok ${r.block}`);
   }
-  await bot.sendMessage(chatId, lines.join('\n'), { parse_mode: 'Markdown', disable_web_page_preview: true });
+  await sendMd(bot, chatId, lines.join('\n'), { disable_web_page_preview: true });
   return { ok, total: arr.length, results: arr };
 }
 
@@ -539,14 +546,14 @@ bot.onText(/^\/(?:mintat|ma)\s+([\s\S]+)/, guard(async (msg, match) => {
     protectText = `🛡 Proteksi harga: max *${label}*${isAutoProtect ? ' _(auto-lock harga awal)_' : ''}`;
   }
 
-  await bot.sendMessage(msg.chat.id, [
+  await sendMd(bot, msg.chat.id, [
     `🗓 *Job #${job.id} dijadwalkan*`,
     '━━━━━━━━━━━━━━━━━━━━',
     `📄 \`${target.contract}\``,
-    `🔗 ${target.chain}  ·  🎯 × ${job.amount}  ·  👛 ${chosen.length} wallet`,
+    `🔗 ${escMd(target.chain)}  ·  🎯 × ${job.amount}  ·  👛 ${chosen.length} wallet`,
     ...(protectText ? [protectText] : []),
     `⏰ ${fmtWIB(whenUnix)}`,
-  ].join('\n'), { parse_mode: 'Markdown' });
+  ].join('\n'));
 
   // Fire-and-forget; streams into its own message when it triggers.
   streamMint(msg.chat.id, target, (onEvent) => {
@@ -556,7 +563,11 @@ bot.onText(/^\/(?:mintat|ma)\s+([\s\S]+)/, guard(async (msg, match) => {
       maxPriceWei: isUnlimited ? null : maxPriceWei,
     });
   }, chosen.length).then((r) => { job.status = r.ok === r.total ? 'done' : (r.ok ? 'partial' : 'reverted'); })
-    .catch((e) => { job.status = 'failed'; safeSend(msg.chat.id, `❌ job #${job.id}: ${e.message}`); })
+    .catch((e) => {
+      if (job.controller.signal.aborted) return;
+      job.status = 'failed';
+      safeSend(msg.chat.id, `❌ job #${job.id}: ${e.message}`);
+    })
     .finally(() => { setTimeout(() => jobs.delete(job.id), 60_000); });
 }));
 
@@ -628,15 +639,15 @@ bot.onText(/^\/(?:mintopen|mo)\s+([\s\S]+)/, guard(async (msg, match) => {
     protectText = '🛡 Proteksi harga: _belum terdeteksi (gunakan max:<harga> untuk menetapkan batas)_';
   }
 
-  await bot.sendMessage(msg.chat.id, [
+  await sendMd(bot, msg.chat.id, [
     `👀 *Job #${job.id} — pantau buka*`,
     '━━━━━━━━━━━━━━━━━━━━',
     `📄 \`${target.contract}\``,
-    `🔗 ${target.chain}  ·  🎯 × ${job.amount}  ·  👛 ${chosen.length} wallet`,
-    ...(stageLabel ? [`🎟 ${stageLabel}`] : []),
+    `🔗 ${escMd(target.chain)}  ·  🎯 × ${job.amount}  ·  👛 ${chosen.length} wallet`,
+    ...(stageLabel ? [`🎟 ${escMd(stageLabel)}`] : []),
     protectText,
     `⏰ ${when}`,
-  ].join('\n'), { parse_mode: 'Markdown' });
+  ].join('\n'));
 
   streamMint(msg.chat.id, target, (onEvent) => {
     job.status = 'running';
@@ -645,19 +656,24 @@ bot.onText(/^\/(?:mintopen|mo)\s+([\s\S]+)/, guard(async (msg, match) => {
       maxPriceWei: isUnlimited ? null : maxPriceWei,
     });
   }, chosen.length).then((r) => { job.status = r.ok === r.total ? 'done' : (r.ok ? 'partial' : 'reverted'); })
-    .catch((e) => { job.status = 'failed'; safeSend(msg.chat.id, `❌ job #${job.id}: ${e.message}`); })
+    .catch((e) => {
+      if (job.controller.signal.aborted) return;
+      job.status = 'failed';
+      safeSend(msg.chat.id, `❌ job #${job.id}: ${e.message}`);
+    })
     .finally(() => { setTimeout(() => jobs.delete(job.id), 60_000); });
 }));
 
 bot.onText(/^\/jobs$/, guard(async (msg) => {
   const active = [...jobs.values()];
   if (!active.length) { await bot.sendMessage(msg.chat.id, '📭 tidak ada job'); return; }
-  await bot.sendMessage(msg.chat.id, [`📋 *JOBS — ${active.length}*`, '━━━━━━━━━━━━━━━━━━━━', ...active.map(fmtJob)].join('\n'), { parse_mode: 'Markdown' });
+  await sendMd(bot, msg.chat.id, [`📋 *JOBS — ${active.length}*`, '━━━━━━━━━━━━━━━━━━━━', ...active.map(fmtJob)].join('\n'));
 }));
 
 bot.onText(/^\/cancel\s+(\S+)/, guard(async (msg, match) => {
-  const job = jobs.get(match[1].trim());
-  if (!job) { await bot.sendMessage(msg.chat.id, `no job #${match[1]}`); return; }
+  const id = match[1].trim().replace(/^#/, '');
+  const job = jobs.get(id);
+  if (!job) { await bot.sendMessage(msg.chat.id, `no job #${id}`); return; }
   job.controller.abort();
   job.status = 'cancelled';
   jobs.delete(job.id);
