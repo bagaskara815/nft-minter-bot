@@ -89,6 +89,39 @@ function parseRevert(e) {
   return e?.shortMessage || e?.reason || e?.info?.error?.message || e?.message || 'unknown revert';
 }
 
+// Simulate via eth_call, estimate gas, sign+send, wait for receipt, and include
+// the signer address in the result for multi-wallet receipts.
+async function executeSimulatedMint({ target, signer, provider, txRequest, fnLabel, price, amount, onEvent }) {
+  try {
+    await provider.call(txRequest);
+  } catch (e) {
+    throw new Error(`simulation revert: ${parseRevert(e)}`);
+  }
+
+  const gas = await autoGas(provider, txRequest);
+  onEvent({ stage: 'gas', gasLimit: gas.gasLimit.toString() });
+
+  const tx = await signer.sendTransaction({ ...txRequest, ...gas });
+  onEvent({ stage: 'sent', hash: tx.hash, explorer: explorerUrl(target.chain, tx.hash) });
+
+  const receipt = await tx.wait();
+  const result = {
+    wallet: signer.address,
+    contract: target.contract,
+    chain: target.chain,
+    amount,
+    fn: fnLabel,
+    priceEth: ethers.formatEther(price),
+    hash: tx.hash,
+    block: receipt.blockNumber,
+    gasUsed: receipt.gasUsed.toString(),
+    status: receipt.status === 1 ? 'success' : 'reverted',
+    explorer: explorerUrl(target.chain, tx.hash),
+  };
+  onEvent({ stage: 'done', ...result });
+  return result;
+}
+
 // Mint one target with one wallet. `onEvent` receives progress updates for UIs.
 // `opts` can include maxPriceWei for price change protection.
 export async function mintOne(target, wallet, onEvent = () => {}, opts = {}) {
@@ -185,34 +218,7 @@ export async function mintOne(target, wallet, onEvent = () => {}, opts = {}) {
   onEvent({ stage: 'detected', fn: fnLabel, price: ethers.formatEther(price) });
   assertPriceProtection({ actualPriceWei: price, maxPriceWei: opts.maxPriceWei, context: fnLabel });
 
-  // Simulate before broadcast.
-  try {
-    await provider.call(txRequest);
-  } catch (e) {
-    throw new Error(`simulation revert: ${parseRevert(e)}`);
-  }
-
-  const gas = await autoGas(provider, txRequest);
-  onEvent({ stage: 'gas', gasLimit: gas.gasLimit.toString() });
-
-  const tx = await signer.sendTransaction({ ...txRequest, ...gas });
-  onEvent({ stage: 'sent', hash: tx.hash, explorer: explorerUrl(target.chain, tx.hash) });
-
-  const receipt = await tx.wait();
-  const result = {
-    contract: target.contract,
-    chain: target.chain,
-    amount,
-    fn: fnLabel,
-    priceEth: ethers.formatEther(price),
-    hash: tx.hash,
-    block: receipt.blockNumber,
-    gasUsed: receipt.gasUsed.toString(),
-    status: receipt.status === 1 ? 'success' : 'reverted',
-    explorer: explorerUrl(target.chain, tx.hash),
-  };
-  onEvent({ stage: 'done', ...result });
-  return result;
+  return await executeSimulatedMint({ target, signer, provider, txRequest, fnLabel, price, amount, onEvent });
 }
 
 // Minimal ERC20 ABI for allowance/approve/decimals when a Scatter list is token-priced.
@@ -288,35 +294,9 @@ async function mintScatter(target, signer, provider, amount, onEvent, opts = {})
   }
 
   const txRequest = { to: built.to, from: signer.address, data: built.data, value: built.value };
-
-  // Simulate before broadcast.
-  try {
-    await provider.call(txRequest);
-  } catch (e) {
-    throw new Error(`simulation revert: ${parseRevert(e)}`);
-  }
-
-  const gas = await autoGas(provider, txRequest);
-  onEvent({ stage: 'gas', gasLimit: gas.gasLimit.toString() });
-
-  const tx = await signer.sendTransaction({ ...txRequest, ...gas });
-  onEvent({ stage: 'sent', hash: tx.hash, explorer: explorerUrl(target.chain, tx.hash) });
-
-  const receipt = await tx.wait();
-  const result = {
-    contract: target.contract,
-    chain: target.chain,
-    amount,
-    fn: fnLabel,
-    priceEth: ethers.formatEther(built.value),
-    hash: tx.hash,
-    block: receipt.blockNumber,
-    gasUsed: receipt.gasUsed.toString(),
-    status: receipt.status === 1 ? 'success' : 'reverted',
-    explorer: explorerUrl(target.chain, tx.hash),
-  };
-  onEvent({ stage: 'done', ...result });
-  return result;
+  return await executeSimulatedMint({
+    target, signer, provider, txRequest, fnLabel, price: built.value, amount, onEvent,
+  });
 }
 
 async function buildOpenseaWithAuth(buildArgs, signer, onEvent, notify = false) {
@@ -378,35 +358,9 @@ async function mintOpenseaDrop(target, signer, provider, amount, onEvent, opts =
   assertPriceProtection({ actualPriceWei: built.value, maxPriceWei: opts.maxPriceWei, context: fnLabel });
 
   const txRequest = { to: built.to, from: signer.address, data: built.data, value: built.value };
-
-  // Simulate before broadcast.
-  try {
-    await provider.call(txRequest);
-  } catch (e) {
-    throw new Error(`simulation revert: ${parseRevert(e)}`);
-  }
-
-  const gas = await autoGas(provider, txRequest);
-  onEvent({ stage: 'gas', gasLimit: gas.gasLimit.toString() });
-
-  const tx = await signer.sendTransaction({ ...txRequest, ...gas });
-  onEvent({ stage: 'sent', hash: tx.hash, explorer: explorerUrl(target.chain, tx.hash) });
-
-  const receipt = await tx.wait();
-  const result = {
-    contract: target.contract,
-    chain: target.chain,
-    amount,
-    fn: fnLabel,
-    priceEth: ethers.formatEther(built.value),
-    hash: tx.hash,
-    block: receipt.blockNumber,
-    gasUsed: receipt.gasUsed.toString(),
-    status: receipt.status === 1 ? 'success' : 'reverted',
-    explorer: explorerUrl(target.chain, tx.hash),
-  };
-  onEvent({ stage: 'done', ...result });
-  return result;
+  return await executeSimulatedMint({
+    target, signer, provider, txRequest, fnLabel, price: built.value, amount, onEvent,
+  });
 }
 
 async function runWallet(target, w, onEvent, opts) {
@@ -442,4 +396,4 @@ export async function mintMany(target, wallets, onEvent = () => {}, opts = {}) {
   return results;
 }
 
-export { detectMintFunction, detectPrice, autoGas, PRICE_READERS };
+export { detectMintFunction, detectPrice, autoGas, executeSimulatedMint, PRICE_READERS };

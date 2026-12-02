@@ -287,7 +287,10 @@ export async function mintWhenOpen(target, wallets, onEvent = () => {}, opts = {
       // Probe openness with the first wallet. A fatal (non-timing) error
       // aborts; a closed-style revert means keep polling; success means open
       // → fan out to the remaining wallets.
-      const first = await attemptMint(target, list[0], onEvent, mintOpts);
+      const firstOnEvent = list.length > 1
+        ? (ev) => onEvent({ ...ev, wallet: list[0].address })
+        : onEvent;
+      const first = await attemptMint(target, list[0], firstOnEvent, mintOpts);
       if (list.length === 1) return [first];
       // Once list[0] succeeded on-chain, never throw back into the retry loop
       // if a remaining wallet fails — otherwise list[0] would be re-minted.

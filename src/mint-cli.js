@@ -52,7 +52,8 @@ function report(results) {
   console.log(`\n[DONE] ${ok}/${arr.length} minted`);
   for (const r of arr) {
     if (r.status === 'error') { console.log(`  ✗ ${r.wallet}: ${r.error}`); continue; }
-    console.log(`  ${r.status === 'success' ? '✓' : '⚠'} ${r.hash}  block ${r.block}  gas ${r.gasUsed}`);
+    const who = arr.length > 1 && r.wallet ? `{${r.wallet.slice(0, 8)}} ` : '';
+    console.log(`  ${r.status === 'success' ? '✓' : '⚠'} ${who}${r.hash}  block ${r.block}  gas ${r.gasUsed}`);
     console.log(`    ${r.explorer}`);
   }
 }

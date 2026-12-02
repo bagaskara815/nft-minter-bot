@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ethers } from 'ethers';
 import { escHtml, htmlLink, sendHtml } from '../src/format.js';
 import { mintWhenOpen, parseWhen } from '../src/schedule.js';
-import { mintOne, autoGas, assertScatterPaymentProtection } from '../src/mint.js';
+import { mintOne, autoGas, assertScatterPaymentProtection, executeSimulatedMint } from '../src/mint.js';
 import { fetchWithTimeout } from '../src/http.js';
 import { checkAllowlist, clearAllowlistCache } from '../src/allowlist.js';
 import { buildOpenseaMint, clearOpenseaHashCache } from '../src/opensea-drop.js';
@@ -361,4 +361,54 @@ test('parseWhen validates HH:MM and interprets naive ISO timestamps as WIB', () 
   assert.throws(() => parseWhen('25:99'), /cannot parse time/);
   assert.equal(parseWhen('2026-08-12T14:00'), parseWhen('2026-08-12T14:00:00+07:00'));
   assert.equal(parseWhen('2026-08-12 14:00'), parseWhen('2026-08-12T07:00:00Z'));
+});
+
+test('executeSimulatedMint includes wallet address in result and tags multi-wallet first attempt', async () => {
+  const events = [];
+  const addr = '0x1111111111111111111111111111111111111111';
+  const mockProvider = {
+    async call() { return '0x'; },
+    async getFeeData() { return { maxFeePerGas: 2_000_000n, maxPriorityFeePerGas: 0n }; },
+    async estimateGas() { return 100_000n; },
+  };
+  const mockSigner = {
+    address: addr,
+    async sendTransaction() {
+      return {
+        hash: '0xdeadbeef',
+        async wait() { return { blockNumber: 42, gasUsed: 90_000n, status: 1 }; },
+      };
+    },
+  };
+  const res = await executeSimulatedMint({
+    target: { contract: '0x2222222222222222222222222222222222222222', chain: 'base' },
+    signer: mockSigner,
+    provider: mockProvider,
+    txRequest: { to: '0x2222222222222222222222222222222222222222', from: addr, data: '0x', value: 0n },
+    fnLabel: 'mint()',
+    price: 0n,
+    amount: 1,
+    onEvent: (ev) => events.push(ev),
+  });
+  assert.equal(res.wallet, addr);
+  assert.equal(res.status, 'success');
+  assert.equal(events.find((e) => e.stage === 'done').wallet, addr);
+
+  const schedEvents = [];
+  const out = await mintWhenOpen(
+    { contract: '0x2222222222222222222222222222222222222222', chain: 'base', amount: 1 },
+    [{ address: '0xW1' }, { address: '0xW2' }],
+    (ev) => schedEvents.push(ev),
+    {
+      startAtUnix: Math.floor(Date.now() / 1000) - 1,
+      maxPriceWei: null,
+      mintOne: async (_t, w, onEv) => {
+        onEv({ stage: 'sent', hash: '0x1' });
+        return { wallet: w.address, status: 'success', hash: '0x1' };
+      },
+      mintMany: async (_t, ws) => ws.map((w) => ({ wallet: w.address, status: 'success', hash: '0x2' })),
+    },
+  );
+  assert.equal(out.length, 2);
+  assert.equal(schedEvents.find((e) => e.stage === 'sent').wallet, '0xW1');
 });

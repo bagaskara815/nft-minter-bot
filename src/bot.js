@@ -472,7 +472,7 @@ async function streamMint(chatId, target, runner, walletCount = 1) {
   for (const r of arr) {
     if (r.status === 'error') { lines.push(`❌ <code>${escHtml(r.wallet.slice(0, 10))}…</code>  ${escHtml(r.error)}`); continue; }
     const mark = r.status === 'success' ? '✅' : '⚠️';
-    const who = r.wallet ? `<code>${escHtml(r.wallet.slice(0, 8))}…</code>  ` : '';
+    const who = multi && r.wallet ? `<code>${escHtml(r.wallet.slice(0, 8))}…</code>  ` : '';
     lines.push(`${mark} ${who}${htmlLink(`${r.hash.slice(0, 12)}…`, r.explorer)} · blok ${r.block}`);
   }
   await sendHtml(bot, chatId, lines.join('\n'), { disable_web_page_preview: true });
