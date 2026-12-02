@@ -9,6 +9,8 @@
 //
 // Persisted-query hashes can change when OpenSea redeploys the frontend;
 // override via env (OS_HASH_MINT_MODULE / OS_HASH_MINT_TIMELINE) if they break.
+import { fetchWithTimeout } from './http.js';
+
 const GQL = 'https://gql.opensea.io/graphql';
 
 const HASHES = {
@@ -67,7 +69,7 @@ async function persistedQuery(operationName, hash, variables, cookie) {
     `${GQL}?app_id=os2-web&operationName=${operationName}` +
     `&variables=${encodeURIComponent(JSON.stringify(variables))}` +
     `&extensions=${encodeURIComponent(ext)}`;
-  const r = await fetch(url, { headers });
+  const r = await fetchWithTimeout(url, { headers });
   if (r.ok) return await r.json();
 
   // Hash may be retired (frontend redeploy). Fall back to APQ registration:
@@ -79,7 +81,7 @@ async function persistedQuery(operationName, hash, variables, cookie) {
   if (!notFound || !text) throw new Error(`opensea gql ${operationName} ${r.status}`);
   const { createHash } = await import('node:crypto');
   const computed = createHash('sha256').update(text).digest('hex');
-  const pr = await fetch(GQL, {
+  const pr = await fetchWithTimeout(GQL, {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -102,7 +104,7 @@ async function apqQuery(operationName, variables, cookie) {
   const { createHash } = await import('node:crypto');
   const computed = createHash('sha256').update(text).digest('hex');
   const headers = cookie ? { ...HEADERS, cookie } : HEADERS;
-  const pr = await fetch(GQL, {
+  const pr = await fetchWithTimeout(GQL, {
     method: 'POST',
     headers,
     body: JSON.stringify({
@@ -204,7 +206,7 @@ export async function getCollectionMeta(slug) {
   const key = process.env.OPENSEA_KEY;
   if (key) {
     try {
-      const r = await fetch(`https://api.opensea.io/api/v2/collections/${slug}`, { headers: { 'x-api-key': key } });
+      const r = await fetchWithTimeout(`https://api.opensea.io/api/v2/collections/${slug}`, { headers: { 'x-api-key': key } });
       if (r.ok) {
         const d = await r.json();
         meta.website = d.project_url || null;

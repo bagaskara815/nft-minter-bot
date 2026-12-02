@@ -2,12 +2,13 @@
 import { chainSlug } from './parse.js';
 import { chainKeyFromId } from './chains.js';
 import { getScatterCollection } from './scatter.js';
+import { fetchWithTimeout } from './http.js';
 
 // Uses OpenSea API v2 when OPENSEA_KEY is set, else falls back to HTML scrape.
 export async function resolveOpenseaSlug(slug) {
   const key = process.env.OPENSEA_KEY;
   if (key) {
-    const r = await fetch(`https://api.opensea.io/api/v2/collections/${slug}`, {
+    const r = await fetchWithTimeout(`https://api.opensea.io/api/v2/collections/${slug}`, {
       headers: { 'x-api-key': key },
     });
     if (r.ok) {
@@ -20,9 +21,11 @@ export async function resolveOpenseaSlug(slug) {
   }
 
   // Fallback: scrape the public collection page for the embedded contracts array.
-  const html = await (await fetch(`https://opensea.io/collection/${slug}`, {
+  const r = await fetchWithTimeout(`https://opensea.io/collection/${slug}`, {
     headers: { 'User-Agent': 'Mozilla/5.0' },
-  })).text();
+  });
+  if (!r.ok) throw new Error(`could not resolve slug "${slug}" (HTTP ${r.status})`);
+  const html = await r.text();
 
   const block = html.match(/"contracts":\[[^\]]{0,500}\]/);
   if (block) {

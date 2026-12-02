@@ -1,7 +1,7 @@
 // mint.js — universal mint engine: detect fn → price → gas → simulate → send → report
 import { ethers } from 'ethers';
 import { getProvider, explorerUrl } from './chains.js';
-import { detectSeadrop, buildSeadropMint, buildAllowListMint, getAllowlistRoot, getMintMechanisms, tokenStatus } from './seadrop.js';
+import { detectSeadrop, buildSeadropMint, buildAllowListMint, getAllowlistRoot, getMintMechanisms } from './seadrop.js';
 import { checkAllowlist } from './allowlist.js';
 import { getEligibleLists, pickBestList, buildScatterMint } from './scatter.js';
 import { buildOpenseaMint, explainOpenseaError } from './opensea-drop.js';
@@ -164,9 +164,8 @@ export async function mintOne(target, wallet, onEvent = () => {}, opts = {}) {
         provider,
       });
       if (!built.active) {
-        const st = await tokenStatus(target.contract, provider);
         throw new Error(
-          `seadrop ${sd.version}: public mint belum aktif (buka ${fmtWIB(built.drop.startTime)}, tutup ${built.drop.endTime ? fmtWIB(built.drop.endTime) : 'tanpa batas'}, maxSupply=${st.maxSupply ?? '?'})`,
+          `seadrop ${sd.version}: public mint belum aktif (buka ${fmtWIB(built.drop.startTime)}, tutup ${built.drop.endTime ? fmtWIB(built.drop.endTime) : 'tanpa batas'})`,
         );
       }
       txRequest = { to: built.to, from: signer.address, data: built.data, value: built.value };

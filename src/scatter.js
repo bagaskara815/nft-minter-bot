@@ -4,6 +4,8 @@
 // entrypoint, so generic mint-selector probing does NOT work. Instead the
 // public API resolves the collection, the wallet's eligible mint lists, and
 // builds the exact mint transaction (proof + signature included). No API key.
+import { fetchWithTimeout } from './http.js';
+
 const SCATTER_API = 'https://api.scatter.art/v1';
 
 // Sentinel the contract uses for "unlimited" wallet/list limits (uint32 max).
@@ -14,7 +16,7 @@ export const SCATTER_UNLIMITED = 4294967295;
 // address lookup, so callers pass the collection's Scatter slug.
 export async function getScatterCollection(slug) {
   try {
-    const r = await fetch(`${SCATTER_API}/collection/${encodeURIComponent(slug)}`);
+    const r = await fetchWithTimeout(`${SCATTER_API}/collection/${encodeURIComponent(slug)}`);
     if (!r.ok) return null;
     const j = await r.json();
     if (!j?.address) return null;
@@ -43,7 +45,7 @@ export async function getEligibleLists(slug, minterAddress) {
     minterAddress ? `?minterAddress=${minterAddress}` : ''
   }`;
   try {
-    const r = await fetch(url);
+    const r = await fetchWithTimeout(url);
     if (!r.ok) return [];
     const j = await r.json();
     return Array.isArray(j) ? j : [];
@@ -81,7 +83,7 @@ export async function buildScatterMint({ collectionAddress, chainId, minterAddre
   const body = { collectionAddress, chainId, minterAddress, lists };
   if (affiliate) body.affiliateAddress = affiliate;
 
-  const r = await fetch(`${SCATTER_API}/mint`, {
+  const r = await fetchWithTimeout(`${SCATTER_API}/mint`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

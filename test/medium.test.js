@@ -4,6 +4,8 @@ import { ethers } from 'ethers';
 import { escMd, escUrl, sendMd } from '../src/format.js';
 import { mintWhenOpen } from '../src/schedule.js';
 import { mintOne, autoGas, assertScatterPaymentProtection } from '../src/mint.js';
+import { fetchWithTimeout } from '../src/http.js';
+import { checkAllowlist, clearAllowlistCache } from '../src/allowlist.js';
 import { getSessionCookies, hasCachedSession } from '../src/opensea-auth.js';
 
 test('escMd escapes Telegram legacy Markdown special characters', () => {
@@ -205,5 +207,64 @@ test('mintScatter handles scientific-notation token_price without listPriceEth c
     );
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test('fetchWithTimeout attaches an AbortSignal and aborts slow requests', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    let seenSignal = null;
+    globalThis.fetch = async (_url, init) => {
+      seenSignal = init.signal;
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener('abort', () => reject(init.signal.reason || new Error('aborted')));
+      });
+    };
+    await assert.rejects(fetchWithTimeout('https://example.invalid/slow', {}, 25));
+    assert.ok(seenSignal instanceof AbortSignal);
+    assert.equal(seenSignal.aborted, true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('checkAllowlist caches event logs and tree fetch per (seadrop, contract, root)', async () => {
+  const origFetch = globalThis.fetch;
+  const seadrop = '0x00005EA00Ac477B1030CE78506496e8C2dE24bf5';
+  const nft = '0x2222222222222222222222222222222222222222';
+  const root = '0x' + 'aa'.repeat(32);
+  const w1 = '0x3333333333333333333333333333333333333333';
+  const w2 = '0x4444444444444444444444444444444444444444';
+  const iface = new ethers.Interface([
+    'event AllowListUpdated(address indexed nftContract, bytes32 indexed previousMerkleRoot, bytes32 indexed newMerkleRoot, string[] publicKeyURI, string allowListURI)',
+  ]);
+  const encodedLog = iface.encodeEventLog('AllowListUpdated', [nft, ethers.ZeroHash, root, [], 'https://cdn.example/tree.json']);
+  let getLogsCount = 0;
+  let fetchCount = 0;
+  const provider = {
+    async getLogs() {
+      getLogsCount += 1;
+      return [{ topics: encodedLog.topics, data: encodedLog.data }];
+    },
+  };
+
+  clearAllowlistCache();
+  try {
+    globalThis.fetch = async () => {
+      fetchCount += 1;
+      return new Response(JSON.stringify({
+        allowList: [{ address: w1, mintParams: { mintPrice: '0', maxTotalMintableByWallet: 2 }, proof: ['0x' + '11'.repeat(32)] }],
+      }), { status: 200 });
+    };
+
+    const r1 = await checkAllowlist(seadrop, nft, w1, provider, root);
+    const r2 = await checkAllowlist(seadrop, nft, w2, provider, root);
+    assert.equal(r1.eligible, true);
+    assert.equal(r2.eligible, false);
+    assert.equal(getLogsCount, 1);
+    assert.equal(fetchCount, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+    clearAllowlistCache();
   }
 });

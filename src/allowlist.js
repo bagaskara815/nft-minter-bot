@@ -5,6 +5,7 @@
 // tree JSON, and look up the wallet. The JSON already ships the merkle `proof`
 // and `mintParams` per wallet, so no local merkle computation is needed.
 import { ethers } from 'ethers';
+import { fetchWithTimeout } from './http.js';
 
 // keccak256("AllowListUpdated(address,bytes32,bytes32,string[],string)")
 const ALLOWLIST_UPDATED_TOPIC0 =
@@ -49,9 +50,17 @@ async function fetchAllowListUri(seadropAddr, nftContract, provider) {
   }
 }
 
+// Cache downloaded allowlist trees per (seadrop, contract, root) so multi-wallet
+// checks and mints do not repeat eth_getLogs(0..latest) and IPFS fetches.
+const treeCache = new Map();
+
+export function clearAllowlistCache() {
+  treeCache.clear();
+}
+
 // Download and index the allowlist tree keyed by lowercased address.
 async function fetchTree(uri) {
-  const r = await fetch(uri, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+  const r = await fetchWithTimeout(uri, { headers: { 'User-Agent': 'Mozilla/5.0' } });
   if (!r.ok) throw new Error(`allowlist fetch ${r.status}`);
   const j = await r.json();
 
@@ -87,14 +96,18 @@ function toMintParams(mp) {
 export async function checkAllowlist(seadropAddr, nftContract, minter, provider, root) {
   if (!root) return { eligible: false, hasAllowlist: false };
 
-  const uri = await fetchAllowListUri(seadropAddr, nftContract, provider);
-  if (!uri) return { eligible: false, hasAllowlist: true, reason: 'allowListURI not found in event logs' };
+  const cacheKey = `${seadropAddr.toLowerCase()}:${nftContract.toLowerCase()}:${String(root).toLowerCase()}`;
+  let tree = treeCache.get(cacheKey);
+  if (!tree) {
+    const uri = await fetchAllowListUri(seadropAddr, nftContract, provider);
+    if (!uri) return { eligible: false, hasAllowlist: true, reason: 'allowListURI not found in event logs' };
 
-  let tree;
-  try {
-    tree = await fetchTree(uri);
-  } catch (e) {
-    return { eligible: false, hasAllowlist: true, reason: `allowlist unreachable: ${e.message}` };
+    try {
+      tree = await fetchTree(uri);
+    } catch (e) {
+      return { eligible: false, hasAllowlist: true, reason: `allowlist unreachable: ${e.message}` };
+    }
+    treeCache.set(cacheKey, tree);
   }
 
   const entry = tree.byAddr.get(minter.toLowerCase());

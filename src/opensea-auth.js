@@ -13,6 +13,7 @@
 // The access_token is a JWT; we cache it per address and re-login when exp-60s
 // has passed.
 import { ethers } from 'ethers';
+import { fetchWithTimeout } from './http.js';
 
 const BASE = 'https://opensea.io/__api/auth';
 const DOMAIN = 'opensea.io';
@@ -77,7 +78,7 @@ function jwtExp(token) {
 }
 
 async function fetchNonce(jar) {
-  const r = await fetch(`${BASE}/siwe/nonce`, {
+  const r = await fetchWithTimeout(`${BASE}/siwe/nonce`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: cookieHeader(jar), ...BROWSER_HEADERS },
   });
@@ -117,7 +118,7 @@ async function login(wallet) {
     accountType: 'Ethereum',
   };
 
-  const r = await fetch(`${BASE}/siwe/verify`, {
+  const r = await fetchWithTimeout(`${BASE}/siwe/verify`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: cookieHeader(jar), ...BROWSER_HEADERS },
     body: JSON.stringify({ message: messageObj, signature, chainArch: 'EVM', connectorId: CONNECTOR_ID }),
@@ -139,7 +140,7 @@ async function login(wallet) {
 async function tryRefresh(cached) {
   if (!cached?.cookies?.get('refresh_token')) return null;
   const jar = new Map(cached.cookies); // clone; refresh may rotate cookies
-  const r = await fetch(`${BASE}/session/refresh`, {
+  const r = await fetchWithTimeout(`${BASE}/session/refresh`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', cookie: cookieHeader(jar), ...BROWSER_HEADERS },
   });
