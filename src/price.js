@@ -16,6 +16,7 @@ export const PRICE_READERS = [
 ];
 
 // Probe standard price reader functions on a contract.
+// Returns null when no recognized price getter responds (distinct from 0n = FREE).
 export async function detectPrice(contract, provider, amount = 1) {
   for (const sig of PRICE_READERS) {
     try {
@@ -25,7 +26,7 @@ export async function detectPrice(contract, provider, amount = 1) {
       if (typeof p === 'bigint') return p * BigInt(amount);
     } catch { continue; }
   }
-  return 0n;
+  return null;
 }
 
 // Extract optional max price specification from command string.
@@ -106,7 +107,8 @@ export async function resolveTargetPrice(target, wallet) {
   const provider = getProvider(target.chain);
   const amount = target.amount || 1;
 
-  // 1. Scatter
+  // 1. Scatter — price lives on Scatter's invite lists; never fall through to
+  // generic detectPrice (which would lock 0n when no list is active yet).
   if (target.source === 'scatter') {
     try {
       const slug = target.scatter?.slug || target.slug;
@@ -124,6 +126,7 @@ export async function resolveTargetPrice(target, wallet) {
         };
       }
     } catch { /* ignore */ }
+    return null;
   }
 
   // 2. OpenSea Drop
@@ -149,19 +152,29 @@ export async function resolveTargetPrice(target, wallet) {
     }
     try {
       const drop = await getDropStages(target.slug);
-      if (drop && drop.stages?.length) {
-        const s = drop.stages[0];
-        const unitWei = s.priceWei || 0n;
+      if (drop) {
+        const now = Math.floor(Date.now() / 1000);
+        const activeOrUpcoming = (drop.stages || []).filter(
+          (s) => s.endTime === 0 || s.endTime > now
+        );
+        const pub = activeOrUpcoming.find(
+          (s) => s.stageType === 'PUBLIC_SALE' || /\bpublic\b/i.test(s.label || '')
+        ) || (activeOrUpcoming.length === 1
+          && !/gtd|allowlist|allow list|presale|signed|holder|wl\b|whitelist|fcfs\b/i.test(activeOrUpcoming[0].label || '')
+          ? activeOrUpcoming[0]
+          : null);
+        if (!pub) return null;
+        const unitWei = pub.priceWei ?? 0n;
         const totalWei = unitWei * BigInt(amount);
         return {
           priceWei: totalWei,
           priceEth: ethers.formatEther(totalWei),
-          unitPriceEth: String(s.priceUnit ?? 0),
-          currency: s.symbol || 'ETH',
-          source: `opensea stage #${s.stageIndex}`,
+          unitPriceEth: ethers.formatEther(unitWei),
+          currency: pub.symbol || 'ETH',
+          source: `opensea stage #${pub.stageIndex}`,
         };
       }
-    } catch { /* ignore */ }
+    } catch { return null; }
   }
 
   // 3. Seadrop
@@ -202,10 +215,11 @@ export async function resolveTargetPrice(target, wallet) {
   // 4. Generic Contract
   try {
     const totalWei = await detectPrice(target.contract, provider, amount);
+    if (totalWei == null) return null;
     return {
       priceWei: totalWei,
       priceEth: ethers.formatEther(totalWei),
-      unitPriceEth: ethers.formatEther(totalWei / BigInt(amount)),
+      unitPriceEth: ethers.formatEther(totalWei / BigInt(amount || 1)),
       currency: 'ETH',
       source: 'contract',
     };

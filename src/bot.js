@@ -398,7 +398,7 @@ async function runCheck(msg, rawInput) {
       lines.push(
         '💰 *Mint*',
         `    fn     \`${fn.sig}\``,
-        `    price  ${ethers.formatEther(price)} ETH`,
+        `    price  ${price != null ? `${ethers.formatEther(price)} ETH` : '_tidak terdeteksi_'}`,
       );
     } catch (e) {
       lines.push(`⚠️  mint fn tak dikenali: _${e.message}_`);

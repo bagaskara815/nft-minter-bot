@@ -9,6 +9,7 @@ import { ethers } from 'ethers';
 
 import { mintMany } from '../src/mint.js';
 import { mintWhenOpen } from '../src/schedule.js';
+import { detectPrice, resolveTargetPrice } from '../src/price.js';
 import { unitToWei, getDropStages } from '../src/opensea-drop.js';
 
 const execFileAsync = promisify(execFile);
@@ -119,6 +120,93 @@ test('getDropStages converts OpenSea prices >= 0.01 ETH without float rounding d
 
     const stages = await getDropStages('test-drop');
     assert.equal(stages.stages[0].priceWei, 1005000000000000000n);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('detectPrice returns null when no standard getter succeeds (distinct from 0n)', async () => {
+  const failingProvider = {
+    async call() {
+      throw new Error('execution reverted');
+    },
+  };
+  const price = await detectPrice('0x1111111111111111111111111111111111111111', failingProvider, 1);
+  assert.equal(price, null);
+});
+
+test('resolveTargetPrice returns null for empty Scatter lists and skips non-public OpenSea GTD stages', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    // 1. Empty Scatter eligible lists must return null (not 0n via generic detectPrice).
+    globalThis.fetch = async () => new Response(JSON.stringify([]), { status: 200 });
+    const scatterPrice = await resolveTargetPrice({
+      source: 'scatter',
+      slug: 'test-scatter',
+      contract: '0x1111111111111111111111111111111111111111',
+      chain: 'base',
+      amount: 1,
+    });
+    assert.equal(scatterPrice, null);
+
+    // 2. OpenSea drop with GTD (0 ETH) + Public (0.05 ETH) and no wallet must pick Public, not stages[0].
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      data: {
+        dropBySlug: {
+          __typename: 'Erc721SeaDropV1',
+          stages: [
+            {
+              stageIndex: 1,
+              label: 'GTD',
+              startTime: '2099-01-01T00:00:00Z',
+              endTime: '2099-01-02T00:00:00Z',
+              price: { token: { unit: 0, symbol: 'ETH' } },
+            },
+            {
+              stageIndex: 0,
+              label: 'Public stage',
+              startTime: '2099-01-02T00:00:00Z',
+              endTime: null,
+              price: { token: { unit: 0.05, symbol: 'ETH' } },
+            },
+          ],
+        },
+      },
+    }), { status: 200 });
+    const osPrice = await resolveTargetPrice({
+      source: 'opensea',
+      slug: 'test-drop',
+      contract: '0x1111111111111111111111111111111111111111',
+      chain: 'base',
+      amount: 2,
+    });
+    assert.equal(osPrice.priceWei, 100000000000000000n);
+
+    // 3. OpenSea drop with only allowlist stage (no wallet) must return null (not lock allowlist price).
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      data: {
+        dropBySlug: {
+          __typename: 'Erc721SeaDropV1',
+          stages: [
+            {
+              stageIndex: 1,
+              label: 'Whitelist',
+              startTime: '2099-01-01T00:00:00Z',
+              endTime: null,
+              price: { token: { unit: 0, symbol: 'ETH' } },
+            },
+          ],
+        },
+      },
+    }), { status: 200 });
+    const wlOnlyPrice = await resolveTargetPrice({
+      source: 'opensea',
+      slug: 'wl-only',
+      contract: '0x1111111111111111111111111111111111111111',
+      chain: 'base',
+      amount: 1,
+    });
+    assert.equal(wlOnlyPrice, null);
   } finally {
     globalThis.fetch = origFetch;
   }

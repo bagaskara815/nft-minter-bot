@@ -168,7 +168,7 @@ export async function mintOne(target, wallet, onEvent = () => {}, opts = {}) {
     }
   } else {
     const fn = await detectMintFunction(target.contract, signer, amount);
-    price = await detectPrice(target.contract, provider, amount);
+    price = (await detectPrice(target.contract, provider, amount)) ?? 0n;
     const name = fn.sig.split('(')[0];
     const iface = new ethers.Interface([`function ${fn.sig} payable`]);
     const data = iface.encodeFunctionData(name, buildArgs(fn, signer.address, amount));
