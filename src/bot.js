@@ -26,7 +26,7 @@ import { getProvider, CHAIN_IDS, explorerUrl } from './chains.js';
 import { mintAt, mintWhenOpen, parseWhen, resolveOpenTime } from './schedule.js';
 import { loadWallets, selectWallets, extractWalletSpec } from './wallets.js';
 import { fmtWIB, fmtDuration } from './time.js';
-import { escMd, escUrl, sendMd } from './format.js';
+import { escHtml, htmlLink, sendHtml } from './format.js';
 
 const TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 if (!TOKEN) { console.error('[FAIL] TELEGRAM_BOT_TOKEN not set'); process.exit(1); }
@@ -98,39 +98,39 @@ function fmtJob(j) {
   const w = j.wallets > 1 ? ` · ${j.wallets}w` : '';
   const p = j.maxPriceWei != null ? ` · 🛡 max ${ethers.formatEther(j.maxPriceWei)} ETH` : '';
   const dot = j.status === 'running' ? '🟢' : j.status === 'watching' ? '👀' : j.status === 'done' ? '✅' : j.status === 'failed' ? '❌' : '⚪';
-  return `${dot} *#${j.id}* ${j.mode} — \`${j.contract.slice(0, 8)}…\` × ${j.amount}${w}${p}\n     ${j.chain} · ${when} · _${j.status}_`;
+  return `${dot} <b>#${escHtml(j.id)}</b> ${escHtml(j.mode)} — <code>${escHtml(j.contract.slice(0, 8))}…</code> × ${j.amount}${w}${p}\n     ${escHtml(j.chain)} · ${escHtml(when)} · <i>${escHtml(j.status)}</i>`;
 }
 
 bot.onText(/^\/start$|^\/help$/, guard(async (msg) => {
-  await bot.sendMessage(msg.chat.id, [
-    '🤖 *NFT MINTER BOT*',
+  await sendHtml(bot, msg.chat.id, [
+    '🤖 <b>NFT MINTER BOT</b>',
     '━━━━━━━━━━━━━━━━━━━━',
     '',
-    '⚡ *Mint*',
-    '`/mint` (`/m`) `<url|contract> [chain] [amount] [max:price]` — mint sekarang',
-    '`/mintat` (`/ma`) `<time> | <target> … [max:price]` — mint terjadwal',
-    '`/mintopen` (`/mo`) `<target> … [max:price]` — mint saat buka',
+    '⚡ <b>Mint</b>',
+    '<code>/mint</code> (<code>/m</code>) <code>&lt;url|contract&gt; [chain] [amount] [max:price]</code> — mint sekarang',
+    '<code>/mintat</code> (<code>/ma</code>) <code>&lt;time&gt; | &lt;target&gt; … [max:price]</code> — mint terjadwal',
+    '<code>/mintopen</code> (<code>/mo</code>) <code>&lt;target&gt; … [max:price]</code> — mint saat buka',
     '',
-    '🛡 *Proteksi Harga* (cegah bait-and-switch / kenaikan harga)',
-    '   `max:0.01` · `max:free` · `max:0.05total` · `max:any` (unlimited)',
-    '   _Default di /mintopen: auto-lock ke harga awal yang terdeteksi._',
+    '🛡 <b>Proteksi Harga</b> (cegah bait-and-switch / kenaikan harga)',
+    '   <code>max:0.01</code> · <code>max:free</code> · <code>max:0.05total</code> · <code>max:any</code> (unlimited)',
+    '   <i>Default di /mintopen: auto-lock ke harga awal yang terdeteksi.</i>',
     '',
-    '🔍 *Info & Job*',
-    '`/check` (`/c`) `<target>` — cek drop + eligibility (no send)',
-    '`/jobs` · `/cancel <id>` — kelola job terjadwal',
-    '`/wallet` — daftar wallet + saldo',
+    '🔍 <b>Info &amp; Job</b>',
+    '<code>/check</code> (<code>/c</code>) <code>&lt;target&gt;</code> — cek drop + eligibility (no send)',
+    '<code>/jobs</code> · <code>/cancel &lt;id&gt;</code> — kelola job terjadwal',
+    '<code>/wallet</code> — daftar wallet + saldo',
     '',
-    '⏱ *Waktu*  ISO `2026-08-12T14:00`, unix, `in 5m`, `30s`, `2h`, `HH:MM` (WIB)',
-    '👛 *Wallets*  default primary. `wallets:all` · `wallets:3` · `wallets:1,2`',
+    '⏱ <b>Waktu</b>  ISO <code>2026-08-12T14:00</code>, unix, <code>in 5m</code>, <code>30s</code>, <code>2h</code>, <code>HH:MM</code> (WIB)',
+    '👛 <b>Wallets</b>  default primary. <code>wallets:all</code> · <code>wallets:3</code> · <code>wallets:1,2</code>',
     '',
-    '🔗 *Chains*  ethereum · base · polygon · arbitrum · optimism · zora · bsc · avalanche · bera · peaq · robinhood · ink · arc · elysium',
+    '🔗 <b>Chains</b>  ethereum · base · polygon · arbitrum · optimism · zora · bsc · avalanche · bera · peaq · robinhood · ink · arc · elysium',
     '🧠 Auto-detect: mint fn · harga · gas · Seadrop v1/v2 · allowlist',
-  ].join('\n'), { parse_mode: 'Markdown' });
+  ].join('\n'));
 }));
 
 bot.onText(/^\/wallet$/, guard(async (msg) => {
   const chains = Object.keys(CHAIN_IDS);
-  const lines = [`👛 *WALLETS — ${WALLETS.length}*`, '━━━━━━━━━━━━━━━━━━━━', ''];
+  const lines = [`👛 <b>WALLETS — ${WALLETS.length}</b>`, '━━━━━━━━━━━━━━━━━━━━', ''];
   for (let i = 0; i < WALLETS.length; i++) {
     const w = WALLETS[i];
     const bals = await Promise.allSettled(chains.map(async (chain) => {
@@ -140,12 +140,12 @@ bot.onText(/^\/wallet$/, guard(async (msg) => {
     // Only show chains with a non-zero balance to keep it compact.
     const nonzero = bals
       .filter((r) => r.status === 'fulfilled' && r.value.bal > 0n)
-      .map((r) => `${r.value.chain} *${ethers.formatEther(r.value.bal)}*`);
+      .map((r) => `${escHtml(r.value.chain)} <b>${ethers.formatEther(r.value.bal)}</b>`);
     const label = i === 0 ? ' 🔑 primary' : '';
-    lines.push(`*${i + 1}.*${label} \`${w.address}\``);
-    lines.push(`     💰 ${nonzero.length ? nonzero.join('  ·  ') : '_saldo 0 di semua chain_'}`, '');
+    lines.push(`<b>${i + 1}.</b>${label} <code>${w.address}</code>`);
+    lines.push(`     💰 ${nonzero.length ? nonzero.join('  ·  ') : '<i>saldo 0 di semua chain</i>'}`, '');
   }
-  await sendMd(bot, msg.chat.id, lines.join('\n'));
+  await sendHtml(bot, msg.chat.id, lines.join('\n'));
 }));
 
 // Format token supply compactly (e.g. "10,000 (sold out)", "10,000 (3,500 minted)", "10,000").
@@ -174,10 +174,10 @@ async function runCheck(msg, rawInput) {
   const amount = target.amount || 1;
 
   const lines = [
-    '🔍 *COLLECTION CHECK*',
+    '🔍 <b>COLLECTION CHECK</b>',
     '━━━━━━━━━━━━━━━━━━━━',
-    `📄 \`${target.contract}\``,
-    `🔗 ${target.chain}  ·  🎯 mint × ${amount}`,
+    `📄 <code>${escHtml(target.contract)}</code>`,
+    `🔗 ${escHtml(target.chain)}  ·  🎯 mint × ${amount}`,
     '',
   ];
 
@@ -191,25 +191,25 @@ async function runCheck(msg, rawInput) {
         tokenStatus(target.contract, provider).catch(() => null),
       ]);
       const title = meta?.name || target.slug;
-      lines.push(`⚙️  *OpenSea Drop* — ${escMd(title)}${meta?.verified ? ' ✔️' : ''}`);
+      lines.push(`⚙️  <b>OpenSea Drop</b> — ${escHtml(title)}${meta?.verified ? ' ✔️' : ''}`);
       const links = [];
-      if (meta?.website) links.push(`[Website](${escUrl(meta.website)})`);
-      if (meta?.twitter) links.push(`[Twitter](${escUrl(meta.twitter)})`);
-      if (meta?.discord) links.push(`[Discord](${escUrl(meta.discord)})`);
-      if (meta?.telegram) links.push(`[Telegram](${escUrl(meta.telegram)})`);
-      links.push(`[explorer](${escUrl(explorerUrl(target.chain, '').replace(/\/tx\/$/, '/address/') + target.contract)})`);
+      if (meta?.website) links.push(htmlLink('Website', meta.website));
+      if (meta?.twitter) links.push(htmlLink('Twitter', meta.twitter));
+      if (meta?.discord) links.push(htmlLink('Discord', meta.discord));
+      if (meta?.telegram) links.push(htmlLink('Telegram', meta.telegram));
+      links.push(htmlLink('explorer', explorerUrl(target.chain, '').replace(/\/tx\/$/, '/address/') + target.contract));
       lines.push(`🔗 ${links.join('  ·  ')}`);
       if (meta?.owner) {
         const oUrl = explorerUrl(target.chain, '').replace(/\/tx\/$/, '/address/') + meta.owner;
-        lines.push(`👤 deployer: [${meta.owner.slice(0, 10)}…${meta.owner.slice(-4)}](${escUrl(oUrl)})`);
+        lines.push(`👤 deployer: ${htmlLink(`${meta.owner.slice(0, 10)}…${meta.owner.slice(-4)}`, oUrl)}`);
       }
       const maxSup = st?.maxSupply ?? meta?.totalSupply ?? null;
       const supText = fmtSupply(maxSup, st?.totalSupply);
       if (supText) lines.push(`📦 supply: ${supText}`);
-      lines.push('', '🎬 *Stages (WIB)*');
+      lines.push('', '🎬 <b>Stages (WIB)</b>');
       for (const s of drop.stages) {
-        const price = s.priceUnit ? `${s.priceUnit} ${escMd(s.symbol)}` : 'FREE';
-        const when = s.startTime ? (s.startTime > now ? fmtWIB(s.startTime) : '*🟢 BUKA*') : '—';
+        const price = s.priceUnit ? `${s.priceUnit} ${escHtml(s.symbol)}` : 'FREE';
+        const when = s.startTime ? (s.startTime > now ? fmtWIB(s.startTime) : '<b>🟢 BUKA</b>') : '—';
         // MintModuleQuery does not return stageType (that's auth-gated in
         // DropEligibilityQuery), so infer the icon from stageType when present,
         // else from the label text (Public / GTD / presale / allowlist).
@@ -225,7 +225,7 @@ async function runCheck(msg, rawInput) {
         if (s.maxPerWallet != null) access.push(`max ${s.maxPerWallet}/wallet`);
         if (s.allowlistMemberCount != null) access.push(`👥 ${s.allowlistMemberCount}`);
         lines.push(
-          `${tag} *${escMd(s.label || `stage ${s.stageIndex}`)}*`,
+          `${tag} <b>${escHtml(s.label || `stage ${s.stageIndex}`)}</b>`,
           `   ${price}  ·  ${access.join('  ·  ') || 'tanpa batas'}  ·  ${when}`,
         );
       }
@@ -236,13 +236,13 @@ async function runCheck(msg, rawInput) {
       // c00l", …). DropEligibilityQuery has no label field; both queries key
       // the same drop stages, so join here (same approach as getEligibleOpenWindow).
       const stageLabels = new Map(drop.stages.map((s) => [String(s.stageIndex), s.label]));
-      lines.push('', '━━━━━━━━━━━━━━━━━━━━', `👛 *Eligibility — ${chosen.length} wallet*`);
+      lines.push('', '━━━━━━━━━━━━━━━━━━━━', `👛 <b>Eligibility — ${chosen.length} wallet</b>`);
       for (const w of chosen) {
         try {
           const cookie = await getSessionCookies(w.connect(provider));
           const elig = await getDropEligibility(target.slug, w.address, cookie);
           if (!elig || !elig.authed) {
-            lines.push(`⚠️ \`${w.address.slice(0, 10)}…\`  eligibility tak terbaca (login OK, resolver null)`);
+            lines.push(`⚠️ <code>${w.address.slice(0, 10)}…</code>  eligibility tak terbaca (login OK, resolver null)`);
             continue;
           }
           const ok = elig.stages.filter((s) => s.isEligible);
@@ -256,23 +256,23 @@ async function runCheck(msg, rawInput) {
               // Prefer the drop's own stage name; fall back to the type bucket.
               const label = stageLabels.get(String(s.stageIndex))
                 || (s.stageType === 'PUBLIC_SALE' ? 'public' : s.stageType === 'SIGNED_PRESALE' ? 'presale/GTD' : `stage ${s.stageIndex}`);
-              const price = s.priceUnit != null ? (s.priceUnit ? `${s.priceUnit} ${escMd(s.symbol)}` : 'FREE') : '';
+              const price = s.priceUnit != null ? (s.priceUnit ? `${s.priceUnit} ${escHtml(s.symbol)}` : 'FREE') : '';
               // Per-stage competition: allowlist members vs other tracked wallets.
               const bits = [];
               if (s.allowlistMemberCount != null) bits.push(`allowlist ${s.allowlistMemberCount}`);
               const others = elig.otherEligibleByStage?.[s.stageIndex];
               if (others != null) bits.push(`+${others} wallet lain eligible`);
-              return `${escMd(label)}${price ? ` (${price})` : ''}${bits.length ? ` — ${bits.join(', ')}` : ''}`;
+              return `${escHtml(label)}${price ? ` (${price})` : ''}${bits.length ? ` — ${bits.join(', ')}` : ''}`;
             });
-            lines.push(`✅ \`${w.address.slice(0, 10)}…\`  eligible:`, ...parts.map((p) => `  - ${p}`));
+            lines.push(`✅ <code>${w.address.slice(0, 10)}…</code>  eligible:`, ...parts.map((p) => `  - ${p}`));
           } else {
-            lines.push(`⚪ \`${w.address.slice(0, 10)}…\`  tidak eligible stage apa pun`);
+            lines.push(`⚪ <code>${w.address.slice(0, 10)}…</code>  tidak eligible stage apa pun`);
           }
         } catch (e) {
-          lines.push(`❌ \`${w.address.slice(0, 10)}…\`  gagal cek: ${escMd(e.message)}`);
+          lines.push(`❌ <code>${w.address.slice(0, 10)}…</code>  gagal cek: ${escHtml(e.message)}`);
         }
       }
-      await sendMd(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
+      await sendHtml(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
       return;
     }
     // Not an OS2 drop (older Seadrop-direct) → fall through to Seadrop checks.
@@ -282,35 +282,35 @@ async function runCheck(msg, rawInput) {
   if (target.source === 'scatter') {
     const col = target.scatter;
     const scLinks = [];
-    if (col?.website) scLinks.push(`[Website](${escUrl(col.website)})`);
-    if (col?.twitter) scLinks.push(`[Twitter](${escUrl(col.twitter)})`);
-    if (col?.discord) scLinks.push(`[Discord](${escUrl(col.discord)})`);
-    if (col?.opensea) scLinks.push(`[OpenSea](${escUrl(col.opensea)})`);
-    lines.push(`⚙️  *Scatter* — ${escMd(col?.name || target.slug)}`);
+    if (col?.website) scLinks.push(htmlLink('Website', col.website));
+    if (col?.twitter) scLinks.push(htmlLink('Twitter', col.twitter));
+    if (col?.discord) scLinks.push(htmlLink('Discord', col.discord));
+    if (col?.opensea) scLinks.push(htmlLink('OpenSea', col.opensea));
+    lines.push(`⚙️  <b>Scatter</b> — ${escHtml(col?.name || target.slug)}`);
     if (scLinks.length) lines.push(`🔗 ${scLinks.join('  ·  ')}`);
     if (col?.creator) {
       const cUrl = explorerUrl(target.chain, '').replace(/\/tx\/$/, '/address/') + col.creator;
-      lines.push(`👤 deployer: [${col.creator.slice(0, 10)}…${col.creator.slice(-4)}](${escUrl(cUrl)})`);
+      lines.push(`👤 deployer: ${htmlLink(`${col.creator.slice(0, 10)}…${col.creator.slice(-4)}`, cUrl)}`);
     }
     const supText = fmtSupply(col?.maxItems, col?.numItems);
     if (supText) lines.push(`📦 supply: ${supText}`);
     lines.push(
       '',
       '━━━━━━━━━━━━━━━━━━━━',
-      `👛 *Eligibility — ${chosen.length} wallet*`,
+      `👛 <b>Eligibility — ${chosen.length} wallet</b>`,
     );
     for (const w of chosen) {
       const lists = await getEligibleLists(target.slug, w.address);
       const best = pickBestList(lists);
       if (!best) {
-        lines.push(`⚪ \`${w.address.slice(0, 10)}…\`  →  _tidak eligible list apa pun_`);
+        lines.push(`⚪ <code>${w.address.slice(0, 10)}…</code>  →  <i>tidak eligible list apa pun</i>`);
         continue;
       }
-      const priceLabel = best.token_price === '0' ? 'FREE' : `${best.token_price} ${escMd(best.currency_symbol || '')}`.trim();
+      const priceLabel = best.token_price === '0' ? 'FREE' : `${best.token_price} ${escHtml(best.currency_symbol || '')}`.trim();
       const others = lists.length > 1 ? ` (+${lists.length - 1} list lain)` : '';
-      lines.push(`✅ \`${w.address.slice(0, 10)}…\`  →  *${escMd(best.name)}*  ·  ${priceLabel}${others}`);
+      lines.push(`✅ <code>${w.address.slice(0, 10)}…</code>  →  <b>${escHtml(best.name)}</b>  ·  ${priceLabel}${others}`);
     }
-    await sendMd(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
+    await sendHtml(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
     return;
   }
 
@@ -325,8 +325,8 @@ async function runCheck(msg, rawInput) {
     const now = Math.floor(Date.now() / 1000);
     const active = drop.startTime <= now && (drop.endTime === 0 || drop.endTime >= now);
     const countdown = drop.startTime > now
-      ? `⏳ buka dalam *${fmtDuration(drop.startTime - now)}*`
-      : (active ? '🟢 *SEDANG BUKA*' : '🔴 sudah tutup');
+      ? `⏳ buka dalam <b>${fmtDuration(drop.startTime - now)}</b>`
+      : (active ? '🟢 <b>SEDANG BUKA</b>' : '🔴 sudah tutup');
     const window = drop.endTime ? fmtDuration(drop.endTime - drop.startTime) : '∞';
 
     // Gated mechanisms the bot cannot resolve on-chain.
@@ -339,23 +339,23 @@ async function runCheck(msg, rawInput) {
     if (!gates.length) gates.push('🌐 public only');
 
     lines.push(
-      `⚙️  Seadrop *${sd.version}*  ·  ${active ? '🟢 ACTIVE' : '🔴 inactive'}`,
+      `⚙️  Seadrop <b>${sd.version}</b>  ·  ${active ? '🟢 ACTIVE' : '🔴 inactive'}`,
       countdown,
     );
     const supText = fmtSupply(st?.maxSupply, st?.totalSupply);
     if (supText) lines.push(`📦 supply: ${supText}`);
     lines.push(
       '',
-      '💰 *Harga*',
+      '💰 <b>Harga</b>',
       `    ${ethers.formatEther(drop.mintPrice)} ETH / unit`,
       `    ${ethers.formatEther(drop.mintPrice * BigInt(amount))} ETH total (× ${amount})`,
       '',
-      '🕒 *Jadwal (WIB)*',
+      '🕒 <b>Jadwal (WIB)</b>',
       `    buka   ${fmtWIB(drop.startTime)}`,
       `    tutup  ${drop.endTime ? fmtWIB(drop.endTime) : 'tanpa batas'}`,
       `    window ${window}`,
       '',
-      '📋 *Aturan*',
+      '📋 <b>Aturan</b>',
       `    max/wallet  ${drop.maxPerWallet}`,
       `    mekanisme   ${gates.join(', ')}`,
     );
@@ -363,51 +363,51 @@ async function runCheck(msg, rawInput) {
     // Warn when eligibility is off-chain (signed / token-gated). The bot can
     // only mint public + merkle allowlist; signed/GTD need OpenSea's signature.
     if (hasSigned || hasGated) {
-      lines.push('', '⚠️ *Eligibility off-chain*');
+      lines.push('', '⚠️ <b>Eligibility off-chain</b>');
       if (hasSigned) lines.push('    🔏 signed mint — signature diterbitkan server OpenSea per wallet.');
       if (hasGated) lines.push('    🎫 token-gated — butuh token syarat di wallet.');
       lines.push(
-        '    Bot *tidak bisa* baca eligibility ini on-chain (bukan merkle).',
-        '    Wallet yang eligible di OpenSea *tidak* terdeteksi di sini.',
+        '    Bot <b>tidak bisa</b> baca eligibility ini on-chain (bukan merkle).',
+        '    Wallet yang eligible di OpenSea <b>tidak</b> terdeteksi di sini.',
         '    Mint signed/GTD: pakai OpenSea UI, atau tunggu window public.',
       );
     }
 
     // Per-wallet MERKLE eligibility only (the part the bot can resolve).
-    lines.push('', '━━━━━━━━━━━━━━━━━━━━', `👛 *Eligibility merkle — ${chosen.length} wallet*`);
+    lines.push('', '━━━━━━━━━━━━━━━━━━━━', `👛 <b>Eligibility merkle — ${chosen.length} wallet</b>`);
     if (root) {
       for (const w of chosen) {
         const al = await checkAllowlist(sd.seadrop, target.contract, w.address, provider, root);
         if (al.eligible) {
           const alPrice = ethers.formatEther(al.mintParams[0]);
-          lines.push(`✅ \`${w.address.slice(0, 10)}…\`  →  allowlist  ·  ${alPrice} ETH  ·  max ${al.mintParams[1]}`);
+          lines.push(`✅ <code>${w.address.slice(0, 10)}…</code>  →  allowlist  ·  ${alPrice} ETH  ·  max ${al.mintParams[1]}`);
         } else {
-          lines.push(`⚪ \`${w.address.slice(0, 10)}…\`  →  ${escMd(al.reason || 'tidak di merkle allowlist')}`);
+          lines.push(`⚪ <code>${w.address.slice(0, 10)}…</code>  →  ${escHtml(al.reason || 'tidak di merkle allowlist')}`);
         }
       }
     } else if (hasSigned || hasGated) {
-      lines.push('_tidak ada merkle allowlist — eligibility via signed/token-gated (off-chain)_');
+      lines.push('<i>tidak ada merkle allowlist — eligibility via signed/token-gated (off-chain)</i>');
     } else {
-      lines.push(`🌐 semua ${chosen.length} wallet → *mint public* (tidak ada gate)`);
+      lines.push(`🌐 semua ${chosen.length} wallet → <b>mint public</b> (tidak ada gate)`);
     }
   } else {
     const st = await tokenStatus(target.contract, provider);
-    lines.push('⚙️  *Generic contract* (bukan Seadrop)', '');
+    lines.push('⚙️  <b>Generic contract</b> (bukan Seadrop)', '');
     try {
       const fn = await detectMintFunction(target.contract, signer, amount);
       const price = await detectPrice(target.contract, provider, amount);
       lines.push(
-        '💰 *Mint*',
-        `    fn     \`${fn.sig}\``,
-        `    price  ${price != null ? `${ethers.formatEther(price)} ETH` : '_tidak terdeteksi_'}`,
+        '💰 <b>Mint</b>',
+        `    fn     <code>${escHtml(fn.sig)}</code>`,
+        `    price  ${price != null ? `${ethers.formatEther(price)} ETH` : '<i>tidak terdeteksi</i>'}`,
       );
     } catch (e) {
-      lines.push(`⚠️  mint fn tak dikenali: _${escMd(e.message)}_`);
+      lines.push(`⚠️  mint fn tak dikenali: <i>${escHtml(e.message)}</i>`);
     }
     const supText = fmtSupply(st.maxSupply, st.totalSupply);
     if (supText) lines.push('', `📦 supply: ${supText}`);
   }
-  await sendMd(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
+  await sendHtml(bot, msg.chat.id, lines.join('\n'), { disable_web_page_preview: true });
 }
 
 bot.onText(/^\/(?:check|c)\s+(.+)/s, guard(async (msg, match) => {
@@ -427,10 +427,10 @@ bot.onText(BARE_TARGET_RE, guard(async (msg) => {
 // Shared streaming-mint runner: streams progress into one editable message,
 // then posts a final receipt. `runner(onEvent)` performs the actual mint.
 async function streamMint(chatId, target, runner, walletCount = 1) {
-  const status = await sendMd(
+  const status = await sendHtml(
     bot,
     chatId,
-    `⏳ \`${target.contract}\` on ${escMd(target.chain)}${walletCount > 1 ? ` — ${walletCount} wallet` : ''}…`,
+    `⏳ <code>${escHtml(target.contract)}</code> on ${escHtml(target.chain)}${walletCount > 1 ? ` — ${walletCount} wallet` : ''}…`,
   ).catch(() => null);
   const log = [];
   const push = async (line) => {
@@ -439,24 +439,24 @@ async function streamMint(chatId, target, runner, walletCount = 1) {
     if (log.length > 14) log.shift();
     if (!status) return;
     await bot.editMessageText(log.join('\n'), {
-      chat_id: chatId, message_id: status.message_id, parse_mode: 'Markdown',
+      chat_id: chatId, message_id: status.message_id, parse_mode: 'HTML',
     }).catch(() => {});
   };
 
-  const tag = (ev) => (ev.wallet ? ` \`${ev.wallet.slice(0, 8)}\`` : '');
+  const tag = (ev) => (ev.wallet ? ` <code>${escHtml(ev.wallet.slice(0, 8))}</code>` : '');
   const onEvent = async (ev) => {
     switch (ev.stage) {
-      case 'scheduled': await push(`🕒 dijadwalkan ${ev.wib} — mulai ${fmtDuration(ev.waitMs / 1000)} lagi`); break;
-      case 'waiting_open': await push(`⏱ nunggu buka on-chain: ${ev.wib}`); break;
+      case 'scheduled': await push(`🕒 dijadwalkan ${escHtml(ev.wib)} — mulai ${fmtDuration(ev.waitMs / 1000)} lagi`); break;
+      case 'waiting_open': await push(`⏱ nunggu buka on-chain: ${escHtml(ev.wib)}`); break;
       case 'polling': await push(`🔁 polling tiap ${ev.pollMs}ms sampai buka…`); break;
-      case 'still_closed': await push(`🔒 percobaan #${ev.attempts} — ${escMd(ev.lastErr)}`); break;
-      case 'target': await push(`🎯${tag(ev)} target \`${ev.contract}\` × ${ev.amount}`); break;
-      case 'allowlist': await push(ev.eligible ? `🔐${tag(ev)} allowlist — eligible ✅` : `🌐${tag(ev)} public — _${escMd(ev.reason || 'tak di allowlist')}_`); break;
-      case 'price_protect': await push(`🛡 proteksi harga: max ${ev.maxPriceEth} ETH${ev.auto ? ' (auto-lock)' : ''}`); break;
-      case 'detected': await push(`🧩${tag(ev)} ${escMd(ev.fn)} — 💰 ${ev.price} ETH`); break;
-      case 'gas': await push(`⛽${tag(ev)} gas limit ${ev.gasLimit}`); break;
-      case 'sent': await push(`📤${tag(ev)} terkirim \`${ev.hash.slice(0, 14)}…\``); break;
-      case 'wallet_error': await push(`❌ \`${ev.wallet.slice(0, 8)}\` ${escMd(ev.error)}`); break;
+      case 'still_closed': await push(`🔒 percobaan #${ev.attempts} — ${escHtml(ev.lastErr)}`); break;
+      case 'target': await push(`🎯${tag(ev)} target <code>${escHtml(ev.contract)}</code> × ${ev.amount}`); break;
+      case 'allowlist': await push(ev.eligible ? `🔐${tag(ev)} allowlist — eligible ✅` : `🌐${tag(ev)} public — <i>${escHtml(ev.reason || 'tak di allowlist')}</i>`); break;
+      case 'price_protect': await push(`🛡 proteksi harga: max ${escHtml(ev.maxPriceEth)} ETH${ev.auto ? ' (auto-lock)' : ''}`); break;
+      case 'detected': await push(`🧩${tag(ev)} ${escHtml(ev.fn)} — 💰 ${escHtml(ev.price)} ETH`); break;
+      case 'gas': await push(`⛽${tag(ev)} gas limit ${escHtml(ev.gasLimit)}`); break;
+      case 'sent': await push(`📤${tag(ev)} terkirim <code>${escHtml(ev.hash.slice(0, 14))}…</code>`); break;
+      case 'wallet_error': await push(`❌ <code>${escHtml(ev.wallet.slice(0, 8))}</code> ${escHtml(ev.error)}`); break;
     }
   };
 
@@ -466,16 +466,16 @@ async function streamMint(chatId, target, runner, walletCount = 1) {
   const multi = arr.length > 1;
 
   const header = multi
-    ? (ok === arr.length ? `🎉 *${ok}/${arr.length} MINTED*` : ok ? `📊 *${ok}/${arr.length} MINTED* (${arr.length - ok} gagal)` : `⚠️ *0/${arr.length} — SEMUA GAGAL*`)
-    : (arr[0].status === 'success' ? '🎉 *MINTED!*' : arr[0].status === 'error' ? '❌ *GAGAL*' : '⚠️ *REVERTED*');
-  const lines = [header, '━━━━━━━━━━━━━━━━━━━━', `📄 \`${target.contract}\``, `🔗 ${escMd(target.chain)}`, ''];
+    ? (ok === arr.length ? `🎉 <b>${ok}/${arr.length} MINTED</b>` : ok ? `📊 <b>${ok}/${arr.length} MINTED</b> (${arr.length - ok} gagal)` : `⚠️ <b>0/${arr.length} — SEMUA GAGAL</b>`)
+    : (arr[0].status === 'success' ? '🎉 <b>MINTED!</b>' : arr[0].status === 'error' ? '❌ <b>GAGAL</b>' : '⚠️ <b>REVERTED</b>');
+  const lines = [header, '━━━━━━━━━━━━━━━━━━━━', `📄 <code>${escHtml(target.contract)}</code>`, `🔗 ${escHtml(target.chain)}`, ''];
   for (const r of arr) {
-    if (r.status === 'error') { lines.push(`❌ \`${r.wallet.slice(0, 10)}…\`  ${escMd(r.error)}`); continue; }
+    if (r.status === 'error') { lines.push(`❌ <code>${escHtml(r.wallet.slice(0, 10))}…</code>  ${escHtml(r.error)}`); continue; }
     const mark = r.status === 'success' ? '✅' : '⚠️';
-    const who = r.wallet ? `\`${r.wallet.slice(0, 8)}…\`  ` : '';
-    lines.push(`${mark} ${who}[${r.hash.slice(0, 12)}…](${escUrl(r.explorer)}) · blok ${r.block}`);
+    const who = r.wallet ? `<code>${escHtml(r.wallet.slice(0, 8))}…</code>  ` : '';
+    lines.push(`${mark} ${who}${htmlLink(`${r.hash.slice(0, 12)}…`, r.explorer)} · blok ${r.block}`);
   }
-  await sendMd(bot, chatId, lines.join('\n'), { disable_web_page_preview: true });
+  await sendHtml(bot, chatId, lines.join('\n'), { disable_web_page_preview: true });
   return { ok, total: arr.length, results: arr };
 }
 
@@ -540,17 +540,17 @@ bot.onText(/^\/(?:mintat|ma)\s+([\s\S]+)/, guard(async (msg, match) => {
 
   let protectText = '';
   if (isUnlimited) {
-    protectText = '🛡 Proteksi harga: *nonaktif (unlimited)*';
+    protectText = '🛡 Proteksi harga: <b>nonaktif (unlimited)</b>';
   } else if (maxPriceWei != null) {
     const label = maxPriceWei === 0n ? 'FREE (0 ETH)' : `${ethers.formatEther(maxPriceWei)} ETH`;
-    protectText = `🛡 Proteksi harga: max *${label}*${isAutoProtect ? ' _(auto-lock harga awal)_' : ''}`;
+    protectText = `🛡 Proteksi harga: max <b>${label}</b>${isAutoProtect ? ' <i>(auto-lock harga awal)</i>' : ''}`;
   }
 
-  await sendMd(bot, msg.chat.id, [
-    `🗓 *Job #${job.id} dijadwalkan*`,
+  await sendHtml(bot, msg.chat.id, [
+    `🗓 <b>Job #${job.id} dijadwalkan</b>`,
     '━━━━━━━━━━━━━━━━━━━━',
-    `📄 \`${target.contract}\``,
-    `🔗 ${escMd(target.chain)}  ·  🎯 × ${job.amount}  ·  👛 ${chosen.length} wallet`,
+    `📄 <code>${escHtml(target.contract)}</code>`,
+    `🔗 ${escHtml(target.chain)}  ·  🎯 × ${job.amount}  ·  👛 ${chosen.length} wallet`,
     ...(protectText ? [protectText] : []),
     `⏰ ${fmtWIB(whenUnix)}`,
   ].join('\n'));
@@ -628,23 +628,23 @@ bot.onText(/^\/(?:mintopen|mo)\s+([\s\S]+)/, guard(async (msg, match) => {
     chatId: msg.chat.id,
   });
 
-  const when = openAt ? fmtWIB(openAt) : '_belum diketahui — poll simulasi on-chain_';
+  const when = openAt ? fmtWIB(openAt) : '<i>belum diketahui — poll simulasi on-chain</i>';
   let protectText = '';
   if (isUnlimited) {
-    protectText = '🛡 Proteksi harga: *nonaktif (unlimited)*';
+    protectText = '🛡 Proteksi harga: <b>nonaktif (unlimited)</b>';
   } else if (maxPriceWei != null) {
     const label = maxPriceWei === 0n ? 'FREE (0 ETH)' : `${ethers.formatEther(maxPriceWei)} ETH`;
-    protectText = `🛡 Proteksi harga: max *${label}*${isAutoProtect ? ' _(auto-lock harga awal)_' : ''}`;
+    protectText = `🛡 Proteksi harga: max <b>${label}</b>${isAutoProtect ? ' <i>(auto-lock harga awal)</i>' : ''}`;
   } else {
-    protectText = '🛡 Proteksi harga: _belum terdeteksi (gunakan max:<harga> untuk menetapkan batas)_';
+    protectText = '🛡 Proteksi harga: <i>belum terdeteksi (gunakan max:&lt;harga&gt; untuk menetapkan batas)</i>';
   }
 
-  await sendMd(bot, msg.chat.id, [
-    `👀 *Job #${job.id} — pantau buka*`,
+  await sendHtml(bot, msg.chat.id, [
+    `👀 <b>Job #${job.id} — pantau buka</b>`,
     '━━━━━━━━━━━━━━━━━━━━',
-    `📄 \`${target.contract}\``,
-    `🔗 ${escMd(target.chain)}  ·  🎯 × ${job.amount}  ·  👛 ${chosen.length} wallet`,
-    ...(stageLabel ? [`🎟 ${escMd(stageLabel)}`] : []),
+    `📄 <code>${escHtml(target.contract)}</code>`,
+    `🔗 ${escHtml(target.chain)}  ·  🎯 × ${job.amount}  ·  👛 ${chosen.length} wallet`,
+    ...(stageLabel ? [`🎟 ${escHtml(stageLabel)}`] : []),
     protectText,
     `⏰ ${when}`,
   ].join('\n'));
@@ -667,7 +667,7 @@ bot.onText(/^\/(?:mintopen|mo)\s+([\s\S]+)/, guard(async (msg, match) => {
 bot.onText(/^\/jobs$/, guard(async (msg) => {
   const active = [...jobs.values()];
   if (!active.length) { await bot.sendMessage(msg.chat.id, '📭 tidak ada job'); return; }
-  await sendMd(bot, msg.chat.id, [`📋 *JOBS — ${active.length}*`, '━━━━━━━━━━━━━━━━━━━━', ...active.map(fmtJob)].join('\n'));
+  await sendHtml(bot, msg.chat.id, [`📋 <b>JOBS — ${active.length}</b>`, '━━━━━━━━━━━━━━━━━━━━', ...active.map(fmtJob)].join('\n'));
 }));
 
 bot.onText(/^\/cancel\s+(\S+)/, guard(async (msg, match) => {

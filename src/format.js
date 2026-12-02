@@ -1,23 +1,26 @@
-// format.js — Telegram legacy Markdown escaping and safe-send helpers
+// format.js — Telegram HTML escaping and safe-send helpers
 
-// Escape Telegram legacy Markdown special characters in dynamic text so an
-// unclosed _, *, `, or [ in collection names / error messages never breaks a send.
-export function escMd(text) {
-  return String(text ?? '').replace(/([_*`\[])/g, '\\$1');
+// Escape Telegram HTML special characters in dynamic text and attribute values.
+export function escHtml(text) {
+  return String(text ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 }
 
-// Encode closing parentheses inside Markdown link URLs [label](url).
-export function escUrl(url) {
-  return String(url ?? '').replace(/\)/g, '%29');
+// Render a Telegram HTML anchor tag with escaped href and label.
+export function htmlLink(label, url) {
+  return `<a href="${escHtml(url)}">${escHtml(label)}</a>`;
 }
 
-// Send a Markdown message and fall back to plain text if Telegram rejects the
-// entity formatting, ensuring critical receipts/errors are never dropped.
-export async function sendMd(bot, chatId, text, opts = {}) {
+// Send an HTML message and fall back to plain text if Telegram rejects markup,
+// ensuring critical receipts/errors are never dropped.
+export async function sendHtml(bot, chatId, text, opts = {}) {
   try {
-    return await bot.sendMessage(chatId, text, { parse_mode: 'Markdown', ...opts });
+    return await bot.sendMessage(chatId, text, { parse_mode: 'HTML', ...opts });
   } catch (e) {
-    if (/parse entities|can't find end/i.test(e?.message || '')) {
+    if (/parse entities|can't find end|unsupported start tag/i.test(e?.message || '')) {
       const { parse_mode: _ignored, ...plainOpts } = opts;
       return await bot.sendMessage(chatId, text, plainOpts).catch(() => null);
     }
