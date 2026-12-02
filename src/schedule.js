@@ -49,17 +49,26 @@ export function parseWhen(spec, nowMs = Date.now()) {
   // HH:MM — interpreted as WIB (UTC+7), next occurrence.
   m = s.match(/^(\d{1,2}):(\d{2})$/);
   if (m) {
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    if (hh > 23 || mm > 59) throw new Error(`cannot parse time: "${spec}"`);
     const WIB = 7 * 3600 * 1000;
     // Shift into WIB wall-clock, set the hh:mm there, shift back to UTC.
     const d = new Date(nowMs + WIB);
-    d.setUTCHours(Number(m[1]), Number(m[2]), 0, 0);
+    d.setUTCHours(hh, mm, 0, 0);
     let t = Math.floor((d.getTime() - WIB) / 1000);
     if (t * 1000 <= nowMs) t += 86400; // already passed today → tomorrow
     return t;
   }
 
-  // ISO / Date-parseable
-  const parsed = Date.parse(spec);
+  // ISO / Date-parseable — treat timezone-naive ISO dates/times as WIB so
+  // servers running in UTC produce the exact same timestamp as local WIB.
+  const trimmed = String(spec).trim();
+  const isoNoTz = trimmed.match(/^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?))?$/);
+  const normalized = isoNoTz
+    ? `${isoNoTz[1]}T${isoNoTz[2] || '00:00:00'}+07:00`
+    : trimmed;
+  const parsed = Date.parse(normalized);
   if (!Number.isNaN(parsed)) return Math.floor(parsed / 1000);
 
   throw new Error(`cannot parse time: "${spec}"`);

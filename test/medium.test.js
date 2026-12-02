@@ -2,12 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ethers } from 'ethers';
 import { escMd, escUrl, sendMd } from '../src/format.js';
-import { mintWhenOpen } from '../src/schedule.js';
+import { mintWhenOpen, parseWhen } from '../src/schedule.js';
 import { mintOne, autoGas, assertScatterPaymentProtection } from '../src/mint.js';
 import { fetchWithTimeout } from '../src/http.js';
 import { checkAllowlist, clearAllowlistCache } from '../src/allowlist.js';
 import { buildOpenseaMint, clearOpenseaHashCache } from '../src/opensea-drop.js';
 import { getSessionCookies, hasCachedSession } from '../src/opensea-auth.js';
+import { parseTarget } from '../src/parse.js';
+import { selectWallets } from '../src/wallets.js';
 
 test('escMd escapes Telegram legacy Markdown special characters', () => {
   assert.equal(escMd('cool_nft*2 [v1] `test`'), 'cool\\_nft\\*2 \\[v1] \\`test\\`');
@@ -320,4 +322,43 @@ test('buildOpenseaMint handles HTTP 200 PERSISTED_QUERY_NOT_FOUND via APQ and ca
     globalThis.fetch = origFetch;
     clearOpenseaHashCache();
   }
+});
+
+test('parseTarget handles opensea /item/, hyphenated Zora chains, and chain before address', () => {
+  const osItem = parseTarget('https://opensea.io/item/base/0x1111111111111111111111111111111111111111/7 x2');
+  assert.deepEqual(osItem, {
+    source: 'opensea',
+    chain: 'base',
+    contract: '0x1111111111111111111111111111111111111111',
+    tokenId: '7',
+    amount: 2,
+  });
+
+  const zoraHyphen = parseTarget('https://zora.co/collect/zora-network:0x1111111111111111111111111111111111111111/5');
+  assert.deepEqual(zoraHyphen, {
+    source: 'zora',
+    chain: 'zora-network',
+    contract: '0x1111111111111111111111111111111111111111',
+    tokenId: '5',
+    amount: 1,
+  });
+
+  const chainFirst = parseTarget('base 0x1111111111111111111111111111111111111111 3');
+  assert.deepEqual(chainFirst, {
+    source: 'direct',
+    contract: '0x1111111111111111111111111111111111111111',
+    chain: 'base',
+    amount: 3,
+  });
+});
+
+test('selectWallets deduplicates indices and rejects fully out-of-range comma specs', () => {
+  assert.deepEqual(selectWallets(['w1', 'w2', 'w3'], '1,1,3,1'), ['w1', 'w3']);
+  assert.throws(() => selectWallets(['w1', 'w2'], '9,10'), /invalid wallet indices/);
+});
+
+test('parseWhen validates HH:MM and interprets naive ISO timestamps as WIB', () => {
+  assert.throws(() => parseWhen('25:99'), /cannot parse time/);
+  assert.equal(parseWhen('2026-08-12T14:00'), parseWhen('2026-08-12T14:00:00+07:00'));
+  assert.equal(parseWhen('2026-08-12 14:00'), parseWhen('2026-08-12T07:00:00Z'));
 });

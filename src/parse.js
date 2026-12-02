@@ -34,8 +34,8 @@ const ADDR = '0x[a-fA-F0-9]{40}';
 export function parseTarget(input) {
   const s = String(input).trim();
 
-  // OpenSea assets URL (trailing /N is a tokenId, not amount)
-  let m = s.match(new RegExp(`opensea\\.io/assets/([\\w-]+)/(${ADDR})(?:/(\\d+))?`));
+  // OpenSea assets/item URL (trailing /N is a tokenId, not amount)
+  let m = s.match(new RegExp(`opensea\\.io/(?:assets|item)/([\\w-]+)/(${ADDR})(?:/(\\d+))?`));
   if (m) return { source: 'opensea', chain: chainSlug(m[1]), contract: m[2], tokenId: m[3], amount: extractAmount(s) };
 
   // OpenSea collection URL → slug (needs contract lookup)
@@ -52,16 +52,22 @@ export function parseTarget(input) {
   if (m) return { source: 'manifold', claimId: m[1], amount: extractAmount(s) };
 
   // Zora collect URL
-  m = s.match(new RegExp(`zora\\.co/collect/(\\w+):(${ADDR})(?:/(\\d+))?`));
+  m = s.match(new RegExp(`zora\\.co/collect/([\\w-]+):(${ADDR})(?:/(\\d+))?`));
   if (m) return { source: 'zora', chain: chainSlug(m[1]), contract: m[2], tokenId: m[3], amount: extractAmount(s) };
 
   // Direct: "0xABC …" with chain and amount in ANY order (plus optional "on").
   m = s.match(new RegExp(ADDR, 'i'));
   if (m) {
     const contract = m[0];
+    const head = stripUrls(s.slice(0, m.index));
     const tail = s.slice(m.index + m[0].length);
-    const { chain, amount } = parseTail(tail);
-    return { source: 'direct', contract, chain, amount };
+    const { chain, amount, hasChain } = parseTail(tail);
+    return {
+      source: 'direct',
+      contract,
+      chain: hasChain ? chain : (findChain(head) || 'ethereum'),
+      amount,
+    };
   }
 
   throw new Error('cannot parse mint target');
@@ -78,7 +84,7 @@ function parseTail(tail) {
     if (amount == null && /^x?\d+$/i.test(tok)) { amount = Number(tok.replace(/^x/i, '')); continue; }
     if (chain == null && !/^\d/.test(tok)) { chain = chainSlug(tok); continue; }
   }
-  return { chain: chain || 'ethereum', amount: amount || 1 };
+  return { chain: chain || 'ethereum', hasChain: chain != null, amount: amount || 1 };
 }
 
 function stripUrls(s) {

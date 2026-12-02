@@ -170,7 +170,7 @@ async function runCheck(msg, rawInput) {
   const { chosen, rest } = pickWallets(rawInput);
   const target = await resolveTarget(parseTarget(rest));
   const provider = getProvider(target.chain);
-  const signer = wallet.connect(provider);
+  const signer = (chosen[0] || wallet).connect(provider);
   const amount = target.amount || 1;
 
   const lines = [
@@ -415,8 +415,8 @@ bot.onText(/^\/(?:check|c)\s+(.+)/s, guard(async (msg, match) => {
 }));
 
 // Auto-listener: a bare message that is just a supported mint URL (OpenSea /
-// Scatter collection, or a raw 0x contract) triggers /check automatically.
-const BARE_TARGET_RE = /^(?:https?:\/\/(?:www\.)?(?:opensea\.io|scatter\.art)\/\S+(?:\s.*)?|0x[a-fA-F0-9]{40}(?:\s.*)?)$/;
+// Scatter / Zora collection, or a raw 0x contract) triggers /check automatically.
+const BARE_TARGET_RE = /^(?:https?:\/\/(?:www\.)?(?:opensea\.io|scatter\.art|zora\.co)\/\S+(?:\s.*)?|0x[a-fA-F0-9]{40}(?:\s.*)?)$/;
 bot.onText(BARE_TARGET_RE, guard(async (msg) => {
   const text = (msg.text || '').trim();
   // Ignore anything that's actually a command (handled elsewhere).

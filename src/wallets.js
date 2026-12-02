@@ -46,10 +46,16 @@ export function selectWallets(all, spec) {
   if (s === 'all' || s === '*') return all;
   if (/^\d+$/.test(s)) return all.slice(0, Math.max(1, Math.min(Number(s), all.length)));
   if (/^[\d,\s]+$/.test(s)) {
-    const idx = s.split(',')
-      .map((x) => Number(x.trim()) - 1)
-      .filter((i) => Number.isInteger(i) && i >= 0 && i < all.length);
-    if (idx.length) return idx.map((i) => all[i]);
+    const seen = new Set();
+    const picked = [];
+    for (const raw of s.split(',')) {
+      const i = Number(raw.trim()) - 1;
+      if (!Number.isInteger(i) || i < 0 || i >= all.length || seen.has(i)) continue;
+      seen.add(i);
+      picked.push(all[i]);
+    }
+    if (!picked.length) throw new Error(`invalid wallet indices "${spec}" (loaded: ${all.length})`);
+    return picked;
   }
   return [all[0]];
 }
