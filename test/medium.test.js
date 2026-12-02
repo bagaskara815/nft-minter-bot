@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ethers } from 'ethers';
 import { escMd, escUrl, sendMd } from '../src/format.js';
 import { mintWhenOpen } from '../src/schedule.js';
-import { mintOne, autoGas } from '../src/mint.js';
+import { mintOne, autoGas, assertScatterPaymentProtection } from '../src/mint.js';
 import { getSessionCookies, hasCachedSession } from '../src/opensea-auth.js';
 
 test('escMd escapes Telegram legacy Markdown special characters', () => {
@@ -143,4 +143,67 @@ test('autoGas preserves 2x baseFee headroom without 4x doubling and keeps 0n L2 
   const g2 = await autoGas(l2Provider, {});
   assert.equal(g2.maxPriorityFeePerGas, 0n);
   assert.equal(g2.maxFeePerGas, 2_000_000n);
+});
+
+test('assertScatterPaymentProtection blocks ERC20-priced mints exceeding maxPriceWei', async () => {
+  const builtUsdc = {
+    value: 0n,
+    erc20s: [{ address: '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', amount: '25000000' }], // 25 USDC (6 dec)
+  };
+  await assert.rejects(
+    assertScatterPaymentProtection({
+      built: builtUsdc,
+      maxPriceWei: 0n,
+      getDecimals: async () => 6,
+      context: 'scatter',
+    }),
+    /proteksi harga.*ERC20/,
+  );
+  await assert.rejects(
+    assertScatterPaymentProtection({
+      built: builtUsdc,
+      maxPriceWei: ethers.parseEther('10'),
+      getDecimals: async () => 6,
+      context: 'scatter',
+    }),
+    /25\.0 ETH/,
+  );
+  await assertScatterPaymentProtection({
+    built: builtUsdc,
+    maxPriceWei: ethers.parseEther('25'),
+    getDecimals: async () => 6,
+    context: 'scatter',
+  });
+});
+
+test('mintScatter handles scientific-notation token_price without listPriceEth crash', async () => {
+  const wallet = ethers.Wallet.createRandom();
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url) => {
+      if (String(url).includes('eligible-invite-lists')) {
+        return new Response(JSON.stringify([
+          { id: '1', name: 'Public', token_price: '1e-7', currency_symbol: 'ETH', currency_address: ethers.ZeroAddress },
+        ]), { status: 200 });
+      }
+      if (String(url).includes('/mint')) {
+        return new Response(JSON.stringify({
+          mintTransaction: { to: '0x1111111111111111111111111111111111111111', value: '100000000000', data: '0x' },
+          erc20s: [],
+        }), { status: 200 });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    };
+    await assert.rejects(
+      mintOne(
+        { source: 'scatter', slug: 's', contract: '0x1111111111111111111111111111111111111111', chain: 'base', amount: 1 },
+        wallet,
+        () => {},
+        { maxPriceWei: 0n },
+      ),
+      /proteksi harga/,
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

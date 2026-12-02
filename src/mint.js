@@ -216,11 +216,28 @@ export async function mintOne(target, wallet, onEvent = () => {}, opts = {}) {
   return result;
 }
 
-// Minimal ERC20 ABI for allowance/approve when a Scatter list is token-priced.
+// Minimal ERC20 ABI for allowance/approve/decimals when a Scatter list is token-priced.
 const ERC20_ABI = [
   'function allowance(address owner, address spender) view returns (uint256)',
   'function approve(address spender, uint256 amount) returns (bool)',
+  'function decimals() view returns (uint8)',
 ];
+
+// Verify both native value and any ERC20 token payments stay within maxPriceWei.
+export async function assertScatterPaymentProtection({ built, maxPriceWei, getDecimals, context }) {
+  assertPriceProtection({ actualPriceWei: built.value, maxPriceWei, context });
+  if (maxPriceWei == null || !built.erc20s?.length) return;
+  for (const erc20 of built.erc20s) {
+    const raw = BigInt(erc20.amount || 0);
+    if (raw === 0n) continue;
+    const dec = Number(await getDecimals(erc20.address).catch(() => 18));
+    const scaled = dec <= 18
+      ? raw * (10n ** BigInt(18 - dec))
+      : raw / (10n ** BigInt(dec - 18));
+    const actual18 = scaled === 0n ? 1n : scaled;
+    assertPriceProtection({ actualPriceWei: actual18, maxPriceWei, context: `${context} ERC20` });
+  }
+}
 
 // Mint from a Scatter.art collection. Resolves the wallet's eligible lists,
 // picks the best (cheapest native, else token), asks the API to build the tx,
@@ -234,7 +251,6 @@ async function mintScatter(target, signer, provider, amount, onEvent, opts = {})
   if (!list) {
     throw new Error(`scatter: wallet ${signer.address.slice(0, 10)}… not eligible for any mint list`);
   }
-  const listPriceEth = ethers.formatEther(ethers.parseUnits(String(list.token_price || '0'), 18));
   onEvent({
     stage: 'allowlist',
     eligible: true,
@@ -252,16 +268,22 @@ async function mintScatter(target, signer, provider, amount, onEvent, opts = {})
 
   const fnLabel = `scatter "${list.name}" × ${amount}`;
   onEvent({ stage: 'detected', fn: fnLabel, price: ethers.formatEther(built.value) });
-  assertPriceProtection({ actualPriceWei: built.value, maxPriceWei: opts.maxPriceWei, context: fnLabel });
+  await assertScatterPaymentProtection({
+    built,
+    maxPriceWei: opts.maxPriceWei,
+    getDecimals: (addr) => new ethers.Contract(addr, ERC20_ABI, provider).decimals(),
+    context: fnLabel,
+  });
 
-  // Approve any ERC20 payments the mint requires before sending.
+  // Approve exact ERC20 amounts required for the mint on the built target.
   for (const erc20 of built.erc20s) {
+    const spender = erc20.spender || built.to || target.contract;
     const token = new ethers.Contract(erc20.address, ERC20_ABI, signer);
     const need = BigInt(erc20.amount);
-    const have = await token.allowance(signer.address, target.contract);
+    const have = await token.allowance(signer.address, spender);
     if (have < need) {
       onEvent({ stage: 'approve', token: erc20.address, amount: erc20.amount });
-      const atx = await token.approve(target.contract, ethers.MaxUint256);
+      const atx = await token.approve(spender, need);
       await atx.wait();
     }
   }
