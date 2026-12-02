@@ -56,13 +56,13 @@ async function detectMintFunction(contract, signer, amount) {
 
 // Estimate gas with a 20% buffer and derive EIP-1559 fees with headroom.
 async function autoGas(provider, txRequest) {
-  const feeData = await provider.getFeeData();
-  let gasLimit;
-  try {
-    gasLimit = (await provider.estimateGas(txRequest)) * 120n / 100n;
-  } catch (e) {
-    throw new Error(`gas estimate failed (likely revert): ${e.shortMessage || e.message}`);
-  }
+  const [feeData, rawGas] = await Promise.all([
+    provider.getFeeData(),
+    provider.estimateGas(txRequest).catch((e) => {
+      throw new Error(`gas estimate failed (likely revert): ${e.shortMessage || e.message}`);
+    }),
+  ]);
+  const gasLimit = (rawGas * 120n) / 100n;
 
   // Legacy-fee chains (no maxFeePerGas): use gasPrice.
   if (feeData.maxFeePerGas == null) {
@@ -70,11 +70,18 @@ async function autoGas(provider, txRequest) {
     return { gasLimit, gasPrice };
   }
 
-  const priorityFee = feeData.maxPriorityFeePerGas
-    ? feeData.maxPriorityFeePerGas * 110n / 100n
+  // Keep 0n priority fees on L2s intact; only fall back when null/undefined.
+  const rawPriority = feeData.maxPriorityFeePerGas;
+  const priorityFee = rawPriority != null
+    ? (rawPriority * 110n) / 100n
     : ethers.parseUnits('1.5', 'gwei');
-  const base = feeData.maxFeePerGas;
-  const maxFee = base * 2n + priorityFee;
+  // ethers v6 FeeData.maxFeePerGas already equals 2 * baseFeePerGas + priorityFee;
+  // add only the 10% priority bump instead of doubling maxFeePerGas to 4x baseFee.
+  const extra = rawPriority != null
+    ? (priorityFee > rawPriority ? priorityFee - rawPriority : 0n)
+    : priorityFee;
+  const candidate = feeData.maxFeePerGas + extra;
+  const maxFee = candidate >= priorityFee ? candidate : priorityFee;
   return { gasLimit, maxPriorityFeePerGas: priorityFee, maxFeePerGas: maxFee };
 }
 

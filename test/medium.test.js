@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ethers } from 'ethers';
 import { escMd, escUrl, sendMd } from '../src/format.js';
 import { mintWhenOpen } from '../src/schedule.js';
-import { mintOne } from '../src/mint.js';
+import { mintOne, autoGas } from '../src/mint.js';
 import { getSessionCookies, hasCachedSession } from '../src/opensea-auth.js';
 
 test('escMd escapes Telegram legacy Markdown special characters', () => {
@@ -113,4 +113,34 @@ test('mintOne skips unauthenticated OpenSea request when session is already cach
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('autoGas preserves 2x baseFee headroom without 4x doubling and keeps 0n L2 priority fee', async () => {
+  const mainnetProvider = {
+    async getFeeData() {
+      return {
+        maxFeePerGas: 41_000_000_000n, // ethers v6: 2 * 20 gwei + 1 gwei
+        maxPriorityFeePerGas: 1_000_000_000n,
+      };
+    },
+    async estimateGas() {
+      return 100_000n;
+    },
+  };
+  const g1 = await autoGas(mainnetProvider, {});
+  assert.equal(g1.gasLimit, 120_000n);
+  assert.equal(g1.maxPriorityFeePerGas, 1_100_000_000n);
+  assert.equal(g1.maxFeePerGas, 41_100_000_000n);
+
+  const l2Provider = {
+    async getFeeData() {
+      return { maxFeePerGas: 2_000_000n, maxPriorityFeePerGas: 0n };
+    },
+    async estimateGas() {
+      return 150_000n;
+    },
+  };
+  const g2 = await autoGas(l2Provider, {});
+  assert.equal(g2.maxPriorityFeePerGas, 0n);
+  assert.equal(g2.maxFeePerGas, 2_000_000n);
 });
