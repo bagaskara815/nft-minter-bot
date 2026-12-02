@@ -404,6 +404,7 @@ export async function getEligibleOpenWindow(slug, minterAddress, cookie) {
 
   // Index stage timing/price by stageIndex from MintModuleQuery.
   const byIndex = new Map(mod.stages.map((s) => [String(s.stageIndex), s]));
+  const now = Math.floor(Date.now() / 1000);
 
   const eligible = elig.stages
     .filter((s) => s.isEligible === true)
@@ -419,7 +420,7 @@ export async function getEligibleOpenWindow(slug, minterAddress, cookie) {
         maxPerWallet: s.maxPerWallet ?? m.maxPerWallet ?? null,
       };
     })
-    .filter((s) => s.startTime != null);
+    .filter((s) => s.startTime != null && (s.endTime === 0 || s.endTime > now));
   if (!eligible.length) return null;
 
   // Earliest start wins; tie-break cheapest.

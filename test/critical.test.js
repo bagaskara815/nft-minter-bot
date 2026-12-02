@@ -10,7 +10,7 @@ import { ethers } from 'ethers';
 import { mintMany } from '../src/mint.js';
 import { mintWhenOpen } from '../src/schedule.js';
 import { detectPrice, resolveTargetPrice } from '../src/price.js';
-import { unitToWei, getDropStages } from '../src/opensea-drop.js';
+import { unitToWei, getDropStages, getEligibleOpenWindow } from '../src/opensea-drop.js';
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -207,6 +207,68 @@ test('resolveTargetPrice returns null for empty Scatter lists and skips non-publ
       amount: 1,
     });
     assert.equal(wlOnlyPrice, null);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('getEligibleOpenWindow skips ended stages and returns null when all ended', async () => {
+  const origFetch = globalThis.fetch;
+  const now = Math.floor(Date.now() / 1000);
+  const iso = (sec) => new Date(sec * 1000).toISOString();
+
+  try {
+    let allEnded = false;
+    globalThis.fetch = async (_url, init) => {
+      const body = JSON.parse(init.body);
+      if (body.operationName === 'MintModuleQuery') {
+        return new Response(JSON.stringify({
+          data: {
+            dropBySlug: {
+              __typename: 'Erc721SeaDropV1',
+              stages: [
+                {
+                  stageIndex: 1,
+                  label: 'GTD',
+                  startTime: iso(now - 7200),
+                  endTime: iso(now - 3600),
+                  price: { token: { unit: 0, symbol: 'ETH' } },
+                },
+                {
+                  stageIndex: 0,
+                  label: 'Public stage',
+                  startTime: iso(allEnded ? now - 3600 : now + 1800),
+                  endTime: allEnded ? iso(now - 60) : null,
+                  price: { token: { unit: 1.005, symbol: 'ETH' } },
+                },
+              ],
+            },
+          },
+        }), { status: 200 });
+      }
+      if (body.operationName === 'DropEligibilityQuery') {
+        return new Response(JSON.stringify({
+          data: {
+            dropBySlug: {
+              __typename: 'Erc721SeaDropV1',
+              stages: [
+                { stageIndex: 1, stageType: 'SIGNED_PRESALE', isEligible: true, eligiblePrice: { token: { unit: 0, symbol: 'ETH' } } },
+                { stageIndex: 0, stageType: 'PUBLIC_SALE', isEligible: true, eligiblePrice: { token: { unit: 1.005, symbol: 'ETH' } } },
+              ],
+            },
+          },
+        }), { status: 200 });
+      }
+      throw new Error(`unexpected op: ${body.operationName}`);
+    };
+
+    const win = await getEligibleOpenWindow('test-drop', '0x1111111111111111111111111111111111111111', 'cookie=1');
+    assert.equal(win.stageIndex, 0);
+    assert.equal(win.stageType, 'PUBLIC_SALE');
+
+    allEnded = true;
+    const noneLeft = await getEligibleOpenWindow('test-drop', '0x1111111111111111111111111111111111111111', 'cookie=1');
+    assert.equal(noneLeft, null);
   } finally {
     globalThis.fetch = origFetch;
   }
