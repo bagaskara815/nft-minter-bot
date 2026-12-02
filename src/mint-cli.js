@@ -56,6 +56,7 @@ function report(results) {
     console.log(`  ${r.status === 'success' ? '✓' : '⚠'} ${who}${r.hash}  block ${r.block}  gas ${r.gasUsed}`);
     console.log(`    ${r.explorer}`);
   }
+  return ok;
 }
 
 async function main() {
@@ -95,7 +96,8 @@ async function main() {
   } else {
     result = await mintMany(target, chosen, logEvent, opts);
   }
-  report(result);
+  const ok = report(result);
+  if (ok === 0) process.exitCode = 1;
 }
 
 main().catch((e) => { console.error(`[FAIL] ${e.message}`); process.exit(1); });

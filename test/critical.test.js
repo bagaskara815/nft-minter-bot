@@ -67,24 +67,31 @@ test('mintWhenOpen never re-mints wallet 1 when wallet 2 fails', async () => {
   assert.equal(results[1].status, 'error');
 });
 
-test('mint-cli handles --max-price without ReferenceError: ethers is not defined', async () => {
+test('mint-cli handles --max-price without ReferenceError and exits 1 when 0 minted', async () => {
   const cliPath = path.join(ROOT, 'src', 'mint-cli.js');
   const dummyPk = '0x' + '11'.repeat(32);
-  const { stdout } = await execFileAsync(
-    process.execPath,
-    [cliPath, '--max-price', '0.01', '0x1111111111111111111111111111111111111111', 'nonexistent-chain'],
-    {
-      cwd: os.tmpdir(),
-      env: {
-        PATH: process.env.PATH,
-        PRIVATE_KEY: dummyPk,
-        PRIVATE_KEYS: '',
-        WALLETS_FILE: path.join(os.tmpdir(), 'definitely-missing-wallets.json'),
+  let err = null;
+  try {
+    await execFileAsync(
+      process.execPath,
+      [cliPath, '--max-price', '0.01', '0x1111111111111111111111111111111111111111', 'nonexistent-chain'],
+      {
+        cwd: os.tmpdir(),
+        env: {
+          PATH: process.env.PATH,
+          PRIVATE_KEY: dummyPk,
+          PRIVATE_KEYS: '',
+          WALLETS_FILE: path.join(os.tmpdir(), 'definitely-missing-wallets.json'),
+        },
       },
-    },
-  );
-  assert.match(stdout, /\[PROTECT\] max price cap: 0\.01 ETH/);
-  assert.match(stdout, /\[DONE\] 0\/1 minted/);
+    );
+  } catch (e) {
+    err = e;
+  }
+  assert.ok(err, 'CLI should exit non-zero when 0/1 minted');
+  assert.equal(err.code, 1);
+  assert.match(err.stdout, /\[PROTECT\] max price cap: 0\.01 ETH/);
+  assert.match(err.stdout, /\[DONE\] 0\/1 minted/);
 });
 
 test('unitToWei converts floats, over-precise strings, and scientific notation accurately', () => {
