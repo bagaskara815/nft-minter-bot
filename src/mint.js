@@ -5,7 +5,7 @@ import { detectSeadrop, buildSeadropMint, buildAllowListMint, getAllowlistRoot, 
 import { checkAllowlist } from './allowlist.js';
 import { getEligibleLists, pickBestList, buildScatterMint } from './scatter.js';
 import { buildOpenseaMint, explainOpenseaError } from './opensea-drop.js';
-import { getSessionCookies } from './opensea-auth.js';
+import { getSessionCookies, hasCachedSession } from './opensea-auth.js';
 import { fmtWIB } from './time.js';
 import { PRICE_READERS, detectPrice, assertPriceProtection } from './price.js';
 
@@ -291,6 +291,19 @@ async function mintScatter(target, signer, provider, amount, onEvent, opts = {})
   return result;
 }
 
+async function buildOpenseaWithAuth(buildArgs, signer, onEvent, notify = false) {
+  const cookie = await getSessionCookies(signer);
+  if (notify) {
+    onEvent({ stage: 'allowlist', eligible: true, wallet: signer.address, reason: 'opensea session aktif' });
+  }
+  try {
+    return await buildOpenseaMint({ ...buildArgs, cookie });
+  } catch (authErr) {
+    const { meaning } = explainOpenseaError(authErr.message);
+    throw new Error(`opensea: ${meaning}`);
+  }
+}
+
 // Mint an OpenSea Drop (OS2) via the GraphQL-built relayer transaction. The
 // tx (to/data/value) is generated server-side per wallet; we simulate → sign →
 // send it directly. Eligibility/signature for signed presale stages is
@@ -308,27 +321,23 @@ async function mintOpenseaDrop(target, signer, provider, amount, onEvent, opts =
     quantity: amount,
   };
 
-  // Public stages need no login: try building the tx unauthenticated first so
-  // public mints pay zero login latency. Only if OpenSea rejects (drop gated /
-  // not eligible) do we log in (SIWE) and retry — that path is for signed/GTD.
+  // Skip the unauthenticated probe when a pre-warmed/cached session already
+  // exists, avoiding a wasted GraphQL round-trip during presale snipes.
   let built;
-  try {
-    built = await buildOpenseaMint(buildArgs);
-  } catch (firstErr) {
-    // Retry authenticated. A cached session (pre-warmed) makes this ~0ms.
-    let cookie = null;
+  if (hasCachedSession(signer)) {
+    built = await buildOpenseaWithAuth(buildArgs, signer, onEvent, false);
+  } else {
+    // Public stages need no login: try unauthenticated first, then SIWE on reject.
     try {
-      cookie = await getSessionCookies(signer);
-      onEvent({ stage: 'allowlist', eligible: true, wallet: signer.address, reason: 'opensea session aktif' });
-    } catch (e) {
-      // Login itself failed → surface the original (public) error, it's clearer.
-      throw new Error(firstErr.message);
-    }
-    try {
-      built = await buildOpenseaMint({ ...buildArgs, cookie });
-    } catch (authErr) {
-      const { meaning } = explainOpenseaError(authErr.message);
-      throw new Error(`opensea: ${meaning}`);
+      built = await buildOpenseaMint(buildArgs);
+    } catch (firstErr) {
+      try {
+        built = await buildOpenseaWithAuth(buildArgs, signer, onEvent, true);
+      } catch (e) {
+        // Surface original public error if login itself failed; else OpenSea reason.
+        if (e.message.startsWith('opensea: ')) throw e;
+        throw new Error(firstErr.message);
+      }
     }
   }
 

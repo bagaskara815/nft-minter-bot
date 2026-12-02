@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { ethers } from 'ethers';
 import { escMd, escUrl, sendMd } from '../src/format.js';
+import { mintWhenOpen } from '../src/schedule.js';
+import { mintOne } from '../src/mint.js';
+import { getSessionCookies, hasCachedSession } from '../src/opensea-auth.js';
 
 test('escMd escapes Telegram legacy Markdown special characters', () => {
   assert.equal(escMd('cool_nft*2 [v1] `test`'), 'cool\\_nft\\*2 \\[v1] \\`test\\`');
@@ -24,4 +28,89 @@ test('sendMd falls back to plain text when Telegram rejects entity parsing', asy
   assert.equal(calls[1].opts.parse_mode, undefined);
   assert.equal(calls[1].opts.disable_web_page_preview, true);
   assert.equal(res.message_id, 99);
+});
+
+test('mintWhenOpen aborts immediately on translated OpenSea fatal errors', async () => {
+  for (const msg of [
+    'opensea: saldo tidak cukup',
+    'opensea: wallet tidak eligible',
+    'opensea: jatah mint habis (sudah mint maksimal)',
+  ]) {
+    let calls = 0;
+    await assert.rejects(
+      mintWhenOpen(
+        { contract: '0x1111111111111111111111111111111111111111', chain: 'base', amount: 1 },
+        [{ address: '0xW1' }],
+        () => {},
+        {
+          startAtUnix: Math.floor(Date.now() / 1000) - 1,
+          maxPriceWei: null,
+          pollMs: 10,
+          timeoutMs: 100,
+          mintOne: async () => { calls += 1; throw new Error(msg); },
+        },
+      ),
+      new RegExp(msg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    );
+    assert.equal(calls, 1);
+  }
+});
+
+test('mintOne skips unauthenticated OpenSea request when session is already cached', async () => {
+  const wallet = ethers.Wallet.createRandom();
+  const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
+  const jwt = `hdr.${payload}.sig`;
+  const origFetch = globalThis.fetch;
+  let gqlCalls = 0;
+
+  try {
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes('/siwe/nonce')) {
+        return new Response(JSON.stringify({ nonce: 'testnonce123' }), { status: 200 });
+      }
+      if (String(url).includes('/siwe/verify')) {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'set-cookie': `access_token=${jwt}; Path=/` },
+        });
+      }
+      if (String(url).includes('gql.opensea.io')) {
+        gqlCalls += 1;
+        assert.match(init?.headers?.cookie || '', new RegExp(`access_token=${jwt}`));
+        return new Response(JSON.stringify({
+          data: {
+            swap: {
+              actions: [{
+                __typename: 'MintAction',
+                transactionSubmissionData: {
+                  to: '0x00005EA00Ac477B1030CE78506496e8C2dE24bf5',
+                  data: '0x161ac21f',
+                  value: '1000000000000000',
+                  chain: { networkId: 8453, identifier: 'base' },
+                },
+              }],
+            },
+          },
+        }), { status: 200 });
+      }
+      throw new Error(`unexpected fetch: ${url}`);
+    };
+
+    assert.equal(hasCachedSession(wallet), false);
+    await getSessionCookies(wallet);
+    assert.equal(hasCachedSession(wallet), true);
+
+    await assert.rejects(
+      mintOne(
+        { source: 'opensea', slug: 'test-drop', contract: '0x1111111111111111111111111111111111111111', chain: 'base', amount: 1 },
+        wallet,
+        () => {},
+        { maxPriceWei: 0n },
+      ),
+      /proteksi harga/,
+    );
+    assert.equal(gqlCalls, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

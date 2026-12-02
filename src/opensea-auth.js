@@ -150,6 +150,13 @@ async function tryRefresh(cached) {
   return { cookies: jar, token, exp: jwtExp(token) };
 }
 
+// Return true when a non-expired session cookie is already cached for `wallet`.
+export function hasCachedSession(wallet) {
+  const cached = sessions.get(wallet.address.toLowerCase());
+  const now = Math.floor(Date.now() / 1000);
+  return Boolean(cached && cached.exp > now + 60);
+}
+
 // Get a valid session cookie header for `wallet`. Uses the cache when fresh,
 // refreshes with the refresh_token when near expiry (cheap, no signature), and
 // only falls back to a full SIWE login when refresh is unavailable/fails.

@@ -101,7 +101,7 @@ const HOT_LEAD_MS = 2000;
 const REFRESH_MS = 30_000;
 
 const CLOSED_RE = /not active|belum aktif|notactive|not started|notstarted|notenabled|not enabled|invalidmerkleproof|invalid merkle|simulation revert|execution reverted|mint not|before start|too early/i;
-const FATAL_RE = /insufficient funds|invalid private key|unknown chain|no recognized mint|proteksi harga|price exceeded|melebihi batas proteksi/i;
+const FATAL_RE = /insufficient funds|invalid private key|unknown chain|no recognized mint|proteksi harga|price exceeded|melebihi batas proteksi|saldo tidak cukup|wallet tidak eligible|jatah mint habis|sudah mint maksimal/i;
 
 // Poll until the mint is actually open, then send from every wallet. For
 // Seadrop, spins from `startAtUnix` (or the resolved startTime). For generic
