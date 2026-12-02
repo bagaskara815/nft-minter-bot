@@ -372,11 +372,21 @@ async function mintOpenseaDrop(target, signer, provider, amount, onEvent, opts =
   return result;
 }
 
+async function runWallet(target, w, onEvent, opts) {
+  try {
+    return await mintOne(target, w, onEvent, opts);
+  } catch (e) {
+    const error = e.shortMessage || e.message;
+    onEvent({ stage: 'wallet_error', wallet: w.address, error });
+    return { wallet: w.address, status: 'error', error };
+  }
+}
+
 // Mint one target across several wallets concurrently. Each wallet gets its
 // own mintOne (independent nonce/simulation). Never rejects — failures are
 // captured per wallet. onEvent is tagged with { wallet } for multi context.
 export async function mintMany(target, wallets, onEvent = () => {}, opts = {}) {
-  if (wallets.length === 1) return [await mintOne(target, wallets[0], onEvent, opts)];
+  if (wallets.length === 1) return [await runWallet(target, wallets[0], onEvent, opts)];
 
   const limit = Math.max(1, opts.concurrency ?? 5);
   const results = new Array(wallets.length);
@@ -387,12 +397,7 @@ export async function mintMany(target, wallets, onEvent = () => {}, opts = {}) {
       const i = cursor++;
       const w = wallets[i];
       const tag = (ev) => onEvent({ ...ev, wallet: w.address });
-      try {
-        results[i] = await mintOne(target, w, tag, opts);
-      } catch (e) {
-        results[i] = { wallet: w.address, status: 'error', error: e.shortMessage || e.message };
-        onEvent({ stage: 'wallet_error', wallet: w.address, error: results[i].error });
-      }
+      results[i] = await runWallet(target, w, tag, opts);
     }
   }
 

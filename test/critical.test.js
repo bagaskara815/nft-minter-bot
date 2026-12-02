@@ -1,0 +1,58 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ethers } from 'ethers';
+
+import { mintMany } from '../src/mint.js';
+import { mintWhenOpen } from '../src/schedule.js';
+
+test('mintMany captures failure even for single wallet without rejecting', async () => {
+  const wallet = ethers.Wallet.createRandom();
+  const events = [];
+  const res = await mintMany(
+    { contract: '0x1111111111111111111111111111111111111111', chain: 'unknown-test-chain', amount: 1 },
+    [wallet],
+    (ev) => events.push(ev),
+  );
+  assert.equal(res.length, 1);
+  assert.equal(res[0].status, 'error');
+  assert.equal(res[0].wallet, wallet.address);
+  assert.match(res[0].error, /unknown chain/);
+  assert.ok(events.some((e) => e.stage === 'wallet_error' && e.wallet === wallet.address));
+});
+
+test('mintWhenOpen never re-mints wallet 1 when wallet 2 fails', async () => {
+  let w1Calls = 0;
+  let w2Calls = 0;
+  const mockMintOne = async (_target, wallet) => {
+    if (wallet.address === '0xW1') {
+      w1Calls += 1;
+      return { wallet: '0xW1', status: 'success', hash: '0xabc' };
+    }
+    w2Calls += 1;
+    throw new Error('simulation revert: NotEligible');
+  };
+  // Even if an injected mintMany throws, mintWhenOpen must not loop and re-mint w1.
+  const throwingMintMany = async (target, wallets, onEvent, opts) => {
+    return [await mockMintOne(target, wallets[0], onEvent, opts)];
+  };
+
+  const results = await mintWhenOpen(
+    { contract: '0x1111111111111111111111111111111111111111', chain: 'base', amount: 1 },
+    [{ address: '0xW1' }, { address: '0xW2' }],
+    () => {},
+    {
+      startAtUnix: Math.floor(Date.now() / 1000) - 1,
+      maxPriceWei: null,
+      pollMs: 10,
+      timeoutMs: 80,
+      mintOne: mockMintOne,
+      mintMany: throwingMintMany,
+    },
+  );
+
+  assert.equal(w1Calls, 1);
+  assert.equal(w2Calls, 1);
+  assert.equal(results.length, 2);
+  assert.equal(results[0].status, 'success');
+  assert.equal(results[1].status, 'error');
+});

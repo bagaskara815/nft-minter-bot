@@ -277,7 +277,18 @@ export async function mintWhenOpen(target, wallets, onEvent = () => {}, opts = {
       // → fan out to the remaining wallets.
       const first = await attemptMint(target, list[0], onEvent, mintOpts);
       if (list.length === 1) return [first];
-      const rest = await attemptMany(target, list.slice(1), onEvent, mintOpts);
+      // Once list[0] succeeded on-chain, never throw back into the retry loop
+      // if a remaining wallet fails — otherwise list[0] would be re-minted.
+      let rest;
+      try {
+        rest = await attemptMany(target, list.slice(1), onEvent, mintOpts);
+      } catch (manyErr) {
+        const msg = manyErr.shortMessage || manyErr.message;
+        rest = list.slice(1).map((w) => {
+          onEvent({ stage: 'wallet_error', wallet: w.address, error: msg });
+          return { wallet: w.address, status: 'error', error: msg };
+        });
+      }
       return [first, ...rest];
     } catch (e) {
       lastErr = e.shortMessage || e.message;
