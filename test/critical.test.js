@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ethers } from 'ethers';
 
 import { mintMany } from '../src/mint.js';
 import { mintWhenOpen } from '../src/schedule.js';
+
+const execFileAsync = promisify(execFile);
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 test('mintMany captures failure even for single wallet without rejecting', async () => {
   const wallet = ethers.Wallet.createRandom();
@@ -55,4 +63,24 @@ test('mintWhenOpen never re-mints wallet 1 when wallet 2 fails', async () => {
   assert.equal(results.length, 2);
   assert.equal(results[0].status, 'success');
   assert.equal(results[1].status, 'error');
+});
+
+test('mint-cli handles --max-price without ReferenceError: ethers is not defined', async () => {
+  const cliPath = path.join(ROOT, 'src', 'mint-cli.js');
+  const dummyPk = '0x' + '11'.repeat(32);
+  const { stdout } = await execFileAsync(
+    process.execPath,
+    [cliPath, '--max-price', '0.01', '0x1111111111111111111111111111111111111111', 'nonexistent-chain'],
+    {
+      cwd: os.tmpdir(),
+      env: {
+        PATH: process.env.PATH,
+        PRIVATE_KEY: dummyPk,
+        PRIVATE_KEYS: '',
+        WALLETS_FILE: path.join(os.tmpdir(), 'definitely-missing-wallets.json'),
+      },
+    },
+  );
+  assert.match(stdout, /\[PROTECT\] max price cap: 0\.01 ETH/);
+  assert.match(stdout, /\[DONE\] 0\/1 minted/);
 });

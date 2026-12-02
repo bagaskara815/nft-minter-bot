@@ -6,6 +6,7 @@
 //   node src/mint-cli.js --when-open <url|contract> ...   (poll on-chain open time)
 //   node src/mint-cli.js --wallets all <url|contract> ... (multi-wallet; default single)
 import 'dotenv/config';
+import { ethers } from 'ethers';
 import { parseTarget } from './parse.js';
 import { resolveTarget } from './resolve.js';
 import { mintOne, mintMany } from './mint.js';
