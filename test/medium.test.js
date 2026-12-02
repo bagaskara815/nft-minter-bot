@@ -6,6 +6,7 @@ import { mintWhenOpen } from '../src/schedule.js';
 import { mintOne, autoGas, assertScatterPaymentProtection } from '../src/mint.js';
 import { fetchWithTimeout } from '../src/http.js';
 import { checkAllowlist, clearAllowlistCache } from '../src/allowlist.js';
+import { buildOpenseaMint, clearOpenseaHashCache } from '../src/opensea-drop.js';
 import { getSessionCookies, hasCachedSession } from '../src/opensea-auth.js';
 
 test('escMd escapes Telegram legacy Markdown special characters', () => {
@@ -266,5 +267,57 @@ test('checkAllowlist caches event logs and tree fetch per (seadrop, contract, ro
   } finally {
     globalThis.fetch = origFetch;
     clearAllowlistCache();
+  }
+});
+
+test('buildOpenseaMint handles HTTP 200 PERSISTED_QUERY_NOT_FOUND via APQ and caches hash', async () => {
+  const origFetch = globalThis.fetch;
+  const requests = [];
+  clearOpenseaHashCache();
+  try {
+    globalThis.fetch = async (url, init) => {
+      const method = init?.method || 'GET';
+      requests.push({ method, url: String(url), body: init?.body ? JSON.parse(init.body) : null });
+      if (method === 'GET' && String(url).includes('f13295cbe1dabcf1c58d8280ecc15e5ee7b04425b539e0c5261a8e4b2693d9d0')) {
+        return new Response(JSON.stringify({
+          errors: [{ message: 'PersistedQueryNotFound', extensions: { code: 'PERSISTED_QUERY_NOT_FOUND' } }],
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        data: {
+          swap: {
+            actions: [{
+              __typename: 'MintAction',
+              transactionSubmissionData: {
+                to: '0x00005EA00Ac477B1030CE78506496e8C2dE24bf5',
+                data: '0x161ac21f',
+                value: '0',
+                chain: { networkId: 8453, identifier: 'base' },
+              },
+            }],
+          },
+        },
+      }), { status: 200 });
+    };
+
+    const args = {
+      slug: 's',
+      minterAddress: '0x1111111111111111111111111111111111111111',
+      contract: '0x2222222222222222222222222222222222222222',
+      chain: 'base',
+      quantity: 1,
+    };
+    await buildOpenseaMint(args);
+    await buildOpenseaMint(args);
+
+    assert.equal(requests.length, 3);
+    assert.equal(requests[0].method, 'GET');
+    assert.equal(requests[1].method, 'POST');
+    assert.equal('capabilities' in requests[1].body.variables, false);
+    assert.equal(requests[2].method, 'GET');
+    assert.ok(requests[2].url.includes(requests[1].body.extensions.persistedQuery.sha256Hash));
+  } finally {
+    globalThis.fetch = origFetch;
+    clearOpenseaHashCache();
   }
 });

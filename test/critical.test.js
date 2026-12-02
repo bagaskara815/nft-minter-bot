@@ -219,9 +219,11 @@ test('getEligibleOpenWindow skips ended stages and returns null when all ended',
 
   try {
     let allEnded = false;
-    globalThis.fetch = async (_url, init) => {
-      const body = JSON.parse(init.body);
-      if (body.operationName === 'MintModuleQuery') {
+    globalThis.fetch = async (url, init) => {
+      const op = init?.body
+        ? JSON.parse(init.body).operationName
+        : new URL(String(url)).searchParams.get('operationName');
+      if (op === 'MintModuleQuery') {
         return new Response(JSON.stringify({
           data: {
             dropBySlug: {
@@ -246,7 +248,7 @@ test('getEligibleOpenWindow skips ended stages and returns null when all ended',
           },
         }), { status: 200 });
       }
-      if (body.operationName === 'DropEligibilityQuery') {
+      if (op === 'DropEligibilityQuery') {
         return new Response(JSON.stringify({
           data: {
             dropBySlug: {
@@ -259,7 +261,7 @@ test('getEligibleOpenWindow skips ended stages and returns null when all ended',
           },
         }), { status: 200 });
       }
-      throw new Error(`unexpected op: ${body.operationName}`);
+      throw new Error(`unexpected op: ${op}`);
     };
 
     const win = await getEligibleOpenWindow('test-drop', '0x1111111111111111111111111111111111111111', 'cookie=1');

@@ -9,6 +9,7 @@
 //
 // Persisted-query hashes can change when OpenSea redeploys the frontend;
 // override via env (OS_HASH_MINT_MODULE / OS_HASH_MINT_TIMELINE) if they break.
+import { createHash } from 'node:crypto';
 import { fetchWithTimeout } from './http.js';
 
 const GQL = 'https://gql.opensea.io/graphql';
@@ -62,60 +63,70 @@ const QUERY_TEXTS = {
   MintQuery: `query MintQuery($slug: String!) { collectionBySlug(slug: $slug) { __typename name isVerified address chain { identifier } imageUrl } }`,
 };
 
-async function persistedQuery(operationName, hash, variables, cookie) {
+// Cached APQ hashes registered during this process (avoids repeating POST
+// fallback on subsequent calls when a pinned hash rotates).
+const activeHashes = new Map();
+
+export function clearOpenseaHashCache() {
+  activeHashes.clear();
+}
+
+async function postApq(operationName, variables, cookie) {
+  const text = QUERY_TEXTS[operationName];
+  if (!text) throw new Error(`no query text for ${operationName}`);
+  const computed = createHash('sha256').update(text).digest('hex');
   const headers = cookie ? { ...HEADERS, cookie } : HEADERS;
-  const ext = JSON.stringify({ persistedQuery: { sha256Hash: hash, version: 1 } });
+  // MintActionTimelineQuery's APQ fallback text does not declare $capabilities.
+  let vars = variables;
+  if (operationName === 'MintActionTimelineQuery' && vars && 'capabilities' in vars) {
+    const { capabilities: _ignored, ...rest } = vars;
+    vars = rest;
+  }
+  const pr = await fetchWithTimeout(GQL, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      operationName,
+      query: text,
+      variables: vars,
+      extensions: { persistedQuery: { version: 1, sha256Hash: computed } },
+    }),
+  });
+  if (!pr.ok) throw new Error(`opensea gql ${operationName} APQ ${pr.status}`);
+  activeHashes.set(operationName, computed);
+  return await pr.json();
+}
+
+async function persistedQuery(operationName, hash, variables, cookie) {
+  const effectiveHash = activeHashes.get(operationName) || hash;
+  const headers = cookie ? { ...HEADERS, cookie } : HEADERS;
+  const ext = JSON.stringify({ persistedQuery: { sha256Hash: effectiveHash, version: 1 } });
   const url =
     `${GQL}?app_id=os2-web&operationName=${operationName}` +
     `&variables=${encodeURIComponent(JSON.stringify(variables))}` +
     `&extensions=${encodeURIComponent(ext)}`;
   const r = await fetchWithTimeout(url, { headers });
-  if (r.ok) return await r.json();
-
-  // Hash may be retired (frontend redeploy). Fall back to APQ registration:
-  // send the full query text with our computed sha256; the server registers it
-  // and executes in the same call. Subsequent calls go back to hash-only GET.
   const body = await r.json().catch(() => ({}));
   const notFound = body?.errors?.some?.((e) => e?.extensions?.code === 'PERSISTED_QUERY_NOT_FOUND');
-  const text = QUERY_TEXTS[operationName];
-  if (!notFound || !text) throw new Error(`opensea gql ${operationName} ${r.status}`);
-  const { createHash } = await import('node:crypto');
-  const computed = createHash('sha256').update(text).digest('hex');
-  const pr = await fetchWithTimeout(GQL, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      operationName,
-      query: text,
-      variables,
-      extensions: { persistedQuery: { version: 1, sha256Hash: computed } },
-    }),
-  });
-  if (!pr.ok) throw new Error(`opensea gql ${operationName} APQ ${pr.status}`);
-  return await pr.json();
+
+  if (r.ok && !notFound) return body;
+
+  // Hash may be retired (HTTP 400 or HTTP 200 GraphQL error). Fall back to APQ
+  // registration and cache the new hash so subsequent calls use hash-only GET.
+  if (!notFound || !QUERY_TEXTS[operationName]) {
+    throw new Error(`opensea gql ${operationName} ${r.status}`);
+  }
+  return await postApq(operationName, variables, cookie);
 }
 
-// Run a query with OUR OWN text+hash via APQ directly (skip the pinned hash).
-// Use when we need fields the frontend's pinned-hash version doesn't return
-// (e.g. the new allowlist-count fields) — the server registers our hash.
-async function apqQuery(operationName, variables, cookie) {
-  const text = QUERY_TEXTS[operationName];
-  if (!text) throw new Error(`no query text for ${operationName}`);
-  const { createHash } = await import('node:crypto');
-  const computed = createHash('sha256').update(text).digest('hex');
-  const headers = cookie ? { ...HEADERS, cookie } : HEADERS;
-  const pr = await fetchWithTimeout(GQL, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      operationName,
-      query: text,
-      variables,
-      extensions: { persistedQuery: { version: 1, sha256Hash: computed } },
-    }),
-  });
-  if (!pr.ok) throw new Error(`opensea gql ${operationName} APQ ${pr.status}`);
-  return await pr.json();
+// Run a query with OUR OWN text+hash via APQ directly (skip the pinned hash
+// unless explicitly overridden via OS_HASH_*), caching the registered hash so
+// subsequent calls reuse fast hash-only GET.
+async function apqQuery(operationName, variables, cookie, envOverrideHash) {
+  if (envOverrideHash) return await persistedQuery(operationName, envOverrideHash, variables, cookie);
+  const cached = activeHashes.get(operationName);
+  if (cached) return await persistedQuery(operationName, cached, variables, cookie);
+  return await postApq(operationName, variables, cookie);
 }
 
 // Convert a decimal number or string (including scientific notation like 1e-7
@@ -156,7 +167,7 @@ export function unitToWei(unit) {
 export async function getDropStages(slug) {
   // APQ with our own text: the pinned hash serves the older shape without
   // allowlistMemberCount.
-  const j = await apqQuery('MintModuleQuery', { collectionSlug: slug });
+  const j = await apqQuery('MintModuleQuery', { collectionSlug: slug }, null, process.env.OS_HASH_MINT_MODULE);
   const drop = j?.data?.dropBySlug;
   if (!drop) return null;
   const stages = (drop.stages || []).map((s) => {
@@ -336,6 +347,7 @@ export async function getDropEligibility(slug, minterAddress, cookie) {
     'DropEligibilityQuery',
     { address: minterAddress, collectionSlug: slug },
     cookie,
+    process.env.OS_HASH_DROP_ELIGIBILITY,
   );
   const drop = j?.data?.dropBySlug;
   if (!drop) return null;
