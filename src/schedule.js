@@ -4,7 +4,7 @@ import { getProvider } from './chains.js';
 import { mintOne, mintMany } from './mint.js';
 import { detectSeadrop, getPublicDrop } from './seadrop.js';
 import { getSessionCookies } from './opensea-auth.js';
-import { getEligibleOpenWindow } from './opensea-drop.js';
+import { getEligibleOpenWindow, unitToWei } from './opensea-drop.js';
 import { resolveTargetPrice, assertPriceProtection } from './price.js';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -208,8 +208,11 @@ export async function mintWhenOpen(target, wallets, onEvent = () => {}, opts = {
                 throw new Error(`stage sudah berakhir (tutup ${fmtWIB(win.endTime)}) — tidak ada yang bisa di-mint`);
               }
               if (maxPriceWei != null && win.priceUnit != null) {
-                const curWei = ethers.parseEther(String(win.priceUnit)) * BigInt(target.amount || 1);
-                assertPriceProtection({ actualPriceWei: curWei, maxPriceWei, context: 'stage update' });
+                const unitWei = unitToWei(win.priceUnit);
+                if (unitWei != null) {
+                  const curWei = unitWei * BigInt(target.amount || 1);
+                  assertPriceProtection({ actualPriceWei: curWei, maxPriceWei, context: 'stage update' });
+                }
               }
               eligibleStage = win;
               openAt = win.startTime; endAt = win.endTime;

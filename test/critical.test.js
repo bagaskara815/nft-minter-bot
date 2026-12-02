@@ -9,6 +9,7 @@ import { ethers } from 'ethers';
 
 import { mintMany } from '../src/mint.js';
 import { mintWhenOpen } from '../src/schedule.js';
+import { unitToWei, getDropStages } from '../src/opensea-drop.js';
 
 const execFileAsync = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -83,4 +84,42 @@ test('mint-cli handles --max-price without ReferenceError: ethers is not defined
   );
   assert.match(stdout, /\[PROTECT\] max price cap: 0\.01 ETH/);
   assert.match(stdout, /\[DONE\] 0\/1 minted/);
+});
+
+test('unitToWei converts floats, over-precise strings, and scientific notation accurately', () => {
+  assert.equal(unitToWei(0), 0n);
+  assert.equal(unitToWei('.5'), 500000000000000000n);
+  assert.equal(unitToWei(0.07), 70000000000000000n);
+  assert.equal(unitToWei(1.005), 1005000000000000000n);
+  assert.equal(unitToWei(0.29), 290000000000000000n);
+  assert.equal(unitToWei(1e-7), 100000000000n);
+  assert.equal(unitToWei('0.00030000000000000004'), 300000000000000n);
+  assert.equal(unitToWei(null), null);
+});
+
+test('getDropStages converts OpenSea prices >= 0.01 ETH without float rounding drift', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      data: {
+        dropBySlug: {
+          __typename: 'Erc721SeaDropV1',
+          stages: [
+            {
+              stageIndex: 0,
+              label: 'Public stage',
+              startTime: '2099-01-01T00:00:00Z',
+              endTime: null,
+              price: { token: { unit: 1.005, symbol: 'ETH' } },
+            },
+          ],
+        },
+      },
+    }), { status: 200 });
+
+    const stages = await getDropStages('test-drop');
+    assert.equal(stages.stages[0].priceWei, 1005000000000000000n);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

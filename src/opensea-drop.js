@@ -116,6 +116,38 @@ async function apqQuery(operationName, variables, cookie) {
   return await pr.json();
 }
 
+// Convert a decimal number or string (including scientific notation like 1e-7
+// or float rounding tails >18 decimals) to exact 18-decimal wei without float
+// precision loss (Number.MAX_SAFE_INTEGER caps out at ~0.009 ETH in wei).
+export function unitToWei(unit) {
+  if (unit == null || unit === '') return null;
+  if (typeof unit === 'number') {
+    if (!Number.isFinite(unit) || unit < 0) throw new Error(`invalid token unit: ${unit}`);
+    if (unit === 0) return 0n;
+  }
+  let s = String(unit).trim();
+  if (!s || s.startsWith('-')) throw new Error(`invalid token unit: ${unit}`);
+  if (/e/i.test(s)) {
+    const m = s.match(/^(\d*)(?:\.(\d+))?e([+-]?\d+)$/i);
+    if (!m || (!m[1] && !m[2])) throw new Error(`invalid token unit: ${unit}`);
+    const digits = (m[1] || '') + (m[2] || '');
+    const exp = Number(m[3]) - (m[2]?.length || 0);
+    if (exp >= 0) {
+      s = digits + '0'.repeat(exp);
+    } else {
+      const pos = digits.length + exp;
+      s = pos > 0
+        ? `${digits.slice(0, pos)}.${digits.slice(pos)}`
+        : `0.${'0'.repeat(-pos)}${digits}`;
+    }
+  }
+  const m = s.match(/^(\d*)(?:\.(\d+))?$/);
+  if (!m || (!m[1] && !m[2])) throw new Error(`invalid token unit: ${unit}`);
+  const whole = m[1] || '0';
+  const frac = (m[2] || '').slice(0, 18).padEnd(18, '0');
+  return BigInt(whole + frac);
+}
+
 // Fetch the drop stages for a collection slug. Returns
 // { typename, stages:[{ label, stageIndex, startTime, priceWei, symbol, currency, chain, maxPerWallet }] }
 // or null when the slug isn't an OpenSea drop.
@@ -133,7 +165,7 @@ export async function getDropStages(slug) {
       stageIndex: s.stageIndex,
       startTime: s.startTime ? Math.floor(new Date(s.startTime).getTime() / 1000) : null,
       endTime: s.endTime ? Math.floor(new Date(s.endTime).getTime() / 1000) : 0,
-      priceWei: unit ? BigInt(Math.round(unit * 1e18)) : 0n,
+      priceWei: unit ? unitToWei(unit) : 0n,
       priceUnit: unit,
       symbol: tok?.symbol || 'ETH',
       currency: tok?.contractAddress || NATIVE,

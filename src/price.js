@@ -4,7 +4,7 @@ import { getProvider } from './chains.js';
 import { detectSeadrop, getPublicDrop, getAllowlistRoot } from './seadrop.js';
 import { checkAllowlist } from './allowlist.js';
 import { getEligibleLists, pickBestList } from './scatter.js';
-import { getDropStages, getEligibleOpenWindow } from './opensea-drop.js';
+import { getDropStages, getEligibleOpenWindow, unitToWei } from './opensea-drop.js';
 import { getSessionCookies } from './opensea-auth.js';
 
 export const PRICE_READERS = [
@@ -113,13 +113,12 @@ export async function resolveTargetPrice(target, wallet) {
       const lists = await getEligibleLists(slug, wallet?.address);
       const list = pickBestList(lists);
       if (list) {
-        const unitEth = String(list.token_price || '0');
-        const unitWei = ethers.parseEther(unitEth);
+        const unitWei = unitToWei(list.token_price ?? 0) ?? 0n;
         const totalWei = unitWei * BigInt(amount);
         return {
           priceWei: totalWei,
           priceEth: ethers.formatEther(totalWei),
-          unitPriceEth: unitEth,
+          unitPriceEth: ethers.formatEther(unitWei),
           currency: list.currency_symbol || 'ETH',
           source: `scatter "${list.name}"`,
         };
@@ -134,15 +133,17 @@ export async function resolveTargetPrice(target, wallet) {
         const cookie = await getSessionCookies(wallet);
         const win = await getEligibleOpenWindow(target.slug, wallet.address, cookie);
         if (win && win.priceUnit != null) {
-          const unitWei = ethers.parseEther(String(win.priceUnit));
-          const totalWei = unitWei * BigInt(amount);
-          return {
-            priceWei: totalWei,
-            priceEth: ethers.formatEther(totalWei),
-            unitPriceEth: String(win.priceUnit),
-            currency: win.symbol || 'ETH',
-            source: `opensea ${win.stageType || 'stage'} #${win.stageIndex}`,
-          };
+          const unitWei = unitToWei(win.priceUnit);
+          if (unitWei != null) {
+            const totalWei = unitWei * BigInt(amount);
+            return {
+              priceWei: totalWei,
+              priceEth: ethers.formatEther(totalWei),
+              unitPriceEth: ethers.formatEther(unitWei),
+              currency: win.symbol || 'ETH',
+              source: `opensea ${win.stageType || 'stage'} #${win.stageIndex}`,
+            };
+          }
         }
       } catch { /* ignore */ }
     }
